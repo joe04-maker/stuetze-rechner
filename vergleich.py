@@ -101,7 +101,7 @@ def _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1):
 
 
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
-        st.markdown("Unbewehrt: vereinfachtes Verfahren (14.4.5.2) gegen bewehrt: Nennkrümmungsverfahren (Anhang O.7)")
+    st.markdown("Unbewehrt: vereinfachtes Verfahren (14.4.5.2) gegen bewehrt: Nennkrümmungsverfahren (Anhang O.7)")
     st.caption(f"Gleiche Stützen, bewehrt mit {n_st} Ø{d_l} (feste Stabwahl). Alle anderen Werte stehen in der Seitenleiste.")
     t1, t2, t3 = st.tabs(["Tabelle", "Balkendiagramm", "Verlauf über e0"])
     with t1:
