@@ -231,7 +231,7 @@ with top_unb:
     with u2:
         st.markdown("Eine Zeile je Variante: `b h N_k [fck [e0]]` (cm, cm, kN charakteristisch, N/mm², cm). "
                     "Ohne e0 wird zentrisch gerechnet, ohne fck gilt der Wert in der Seitenleiste.")
-        ub_text = st.text_area("Varianten", "20 20 188,0\n20 20 118,5 2\n25 25 341,8\n25 25 227,9 25 2,5\n30 30 537,7\n30 30 372,3 3,0", height=170, key="ub_var")
+        ub_text = st.text_area("Varianten", "20 20 188,0\n20 20 118,5 25 2\n25 25 341,8\n25 25 227,9 25 2,5\n30 30 537,7\n30 30 372,3 25 3,0", height=170, key="ub_var")
         if st.button("Varianten rechnen 📋", key="ub_var_btn"):
             ub_v_html = ub.varianten_unbewehrt(zeilen_ned(ub_text, l0), l0, fck, phi_ef=phi)
             pdf_knopf(lambda: pdf_export.pdf_bericht(
