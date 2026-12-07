@@ -86,10 +86,7 @@ def ausgabe_unbewehrt(r):
     Z += [("H", "Schlankheit"),
           ("l<sub>0</sub> = β·l", "als Knicklänge eingegeben", f"{kz(l0cm)} cm"),
           ("i = h/√12", f"{kz(h)} / √12", f"{fmt(r['i'], 3)} cm"),
-          ("λ = l<sub>0</sub>/i", f"{kz(l0cm)} / {fmt(r['i'], 3)}", fmt(r["lam"], 2)),
-          (f"Vergleich mit λ ≤ {fmt(LAM_LIM, 0)} (für Wände, 14.4.5.1 (5))",
-           f"{fmt(r['lam'], 2)} {'≤' if r['lam_ok'] else '&gt;'} {fmt(LAM_LIM, 0)}",
-           "liegt darunter" if r["lam_ok"] else "liegt darüber")]
+          ("λ = l<sub>0</sub>/i", f"{kz(l0cm)} / {fmt(r['i'], 3)}", fmt(r["lam"], 2))]
     Z += [("H", "Gesamtausmitte"),
           ("e<sub>i</sub> = l<sub>0</sub>/400", f"{kz(l0cm)} / 400", f"{fmt(l0cm / 400.0, 3)} cm"),
           ("e<sub>tot</sub> = e<sub>0</sub> + e<sub>i</sub>", f"{fmt(r['e0'], 1)} + {fmt(l0cm / 400.0, 3)}", f"{fmt(r['etot'], 3)} cm"),
