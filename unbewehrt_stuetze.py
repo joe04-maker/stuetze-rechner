@@ -2,7 +2,7 @@
 import math
 import re
 
-from nennkruemmung_stuetze import _box, _html_tabelle, _karte, fmt
+from nennkruemmung_stuetze import _box, _html_tabelle, _karte, _tabelle, fmt
 
 FCK_MAX_UNBEW = 55.0   # DIN EN 1992-1-1:2025-09, 14.4.5.2 (1): unbewehrter Beton mit f_ck < 55 MPa
 LAM_LIM = 86.0      # EC2:2025-09, 14.4.5.1(5): für unbewehrte Ortbetonwände; für Stützen keine eigene Grenze genannt
@@ -44,7 +44,8 @@ def rechne_unbewehrt(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef=0.0):
     N_Rd_kN = N_Rd_MN * 1000.0
     ausn = N_Ed_kN / N_Rd_kN if N_Rd_kN > 0 else float("inf")
     return dict(b=b_cm, h=h_cm, l0=l0_m, fck=fck, e0=e0_cm, N_Ed=N_Ed_kN, i=i_cm, lam=lam,
-                etot=etot_cm, theta_roh=theta_roh, theta=theta, fcd_pl=fcd_pl,
+                etot=etot_cm, theta_roh=theta_roh, theta=theta, fcd_pl=fcd_pl, fcd=fcd,
+                lh=lh, x=x, zaehler=zaehler, nenner=nenner,
                 N_Rd_MN=N_Rd_MN, N_Rd=N_Rd_kN, ausn=ausn, phi_ef=phi_ef,
                 ok=(N_Rd_kN > 0 and round(N_Ed_kN / N_Rd_kN * 100.0, 2) <= 100.01),
                 lam_ok=lam <= LAM_LIM)
@@ -60,26 +61,56 @@ def ausgabe_unbewehrt(r):
                              f"<b>Die Stütze kann nicht unbewehrt ausgeführt werden!</b> "
                              f"(Ausnutzung: {fmt(r['ausn'] * 100, 1)} %)")
     titel = "📊 Ergebnisse unbewehrte Stütze (DIN EN 1992-1-1:2025-09, 14.4.5.2)"
-    zeile_phi = ("Abminderungsbeiwert Φ nach Gl. (14.11)", f"<b>{fmt(r['theta'], 3)}</b> (φ<sub>eff</sub> = {fmt(r['phi_ef'], 2)})")
-    zeile_fcd = ("Bemessungs-Druckfestigkeit f<sub>cd,pl</sub> = k<sub>c,pl</sub>·f<sub>cd</sub> = 0,8·0,85·f<sub>ck</sub>/1,5 (Gl. 14.1)",
-                 f"{fmt(r['fcd_pl'], 3)} MN/m²")
-    lam_txt = f"{fmt(r['lam'])} (für Wände gilt λ ≤ {fmt(LAM_LIM, 0)}, 14.4.5.1 (5))"
-    zeilen = [
-        ("Normalkraft N<sub>Ed</sub>", f"{fmt(r['N_Ed'], 1)} kN"),
-        ("Querschnitt b × h / Systemlänge l<sub>0</sub>", f"{fmt(r['b'], 0)} × {fmt(r['h'], 0)} cm / {fmt(r['l0'])} m"),
-        ("Beton", f"<b>{fck_klasse(r['fck'])}</b> (f<sub>ck</sub> = {fmt(r['fck'], 0)} N/mm²)"),
-        ("Trägheitsradius i", f"{fmt(r['i'])} cm"),
-        ("Schlankheit λ", lam_txt),
-        ("Gesamtausmitte e<sub>tot</sub> = e<sub>0</sub> + l<sub>0</sub>/400", f"{fmt(r['etot'], 3)} cm"),
-        zeile_phi,
-        zeile_fcd,
-        ("<b>Maximale Tragfähigkeit N<sub>Rd</sub></b>",
-         f'<b style="color:#28a745;font-size:1.2em;">{fmt(r["N_Rd"], 1)} kN</b> ({fmt(r["N_Rd_MN"], 3)} MN)'),
-    ]
-    tab = '<table style="border-collapse:collapse;color:#222;font-size:0.95em;">' + "".join(
-        f'<tr><td style="padding:3px 28px 3px 0;">{a}</td><td style="padding:3px 0;">{b}</td></tr>'
-        for a, b in zeilen) + "</table>"
-    return _karte(f'<h3 style="margin-top:0;">{titel}</h3>{tab}{status}')
+
+    def kz(x):                                     # Zahl ohne überflüssige Nullen
+        return f"{x:g}".replace(".", ",")
+
+    def kz1(x):                                    # mindestens eine Nachkommastelle (2,0)
+        t = f"{x:g}"
+        return (t if "." in t else t + ".0").replace(".", ",")
+
+    b, h, l0cm = r["b"], r["h"], r["l0"] * 100.0
+    fcd, fcd_pl, phi = r["fcd"], r["fcd_pl"], r["phi_ef"]
+    lh, x = r["lh"], r["x"]
+    Z = []
+    Z += [("H", "Eingang"),
+          ("Normalkraft N<sub>Ed</sub>", f"{fmt(r['N_Ed'], 1)} kN"),
+          ("Querschnitt b × h / Systemlänge l<sub>0</sub>", f"{fmt(b, 0)} × {fmt(h, 0)} cm / {fmt(r['l0'])} m"),
+          ("Beton", f"<b>{fck_klasse(r['fck'])}</b> (f<sub>ck</sub> = {fmt(r['fck'], 0)} N/mm²)"),
+          ("Effektive Kriechzahl φ<sub>eff</sub>", kz1(phi))]
+    Z += [("H", "Baustoffkennwerte"),
+          ("f<sub>cd</sub> = α<sub>cc</sub>·f<sub>ck</sub>/γ<sub>C</sub>", f"{kz(ALPHA_CC)} · {kz(r['fck'])} / {kz(GAMMA_C)}",
+           f"{fmt(fcd, 3)} MN/m²"),
+          ("f<sub>cd,pl</sub> = k<sub>c,pl</sub>·f<sub>cd</sub>  (Gl. 14.1)", f"{kz(KC_PL)} · {fmt(fcd, 3)}",
+           f"{fmt(fcd_pl, 3)} MN/m²")]
+    Z += [("H", "Schlankheit"),
+          ("l<sub>0</sub> = β·l", "Systemlänge", f"{kz(l0cm)} cm"),
+          ("i = h/√12", f"{kz(h)} / √12", f"{fmt(r['i'], 3)} cm"),
+          ("λ = l<sub>0</sub>/i", f"{kz(l0cm)} / {fmt(r['i'], 3)}", fmt(r["lam"], 2)),
+          (f"Vergleich mit λ ≤ {fmt(LAM_LIM, 0)} (für Wände, 14.4.5.1 (5))",
+           f"{fmt(r['lam'], 2)} {'≤' if r['lam_ok'] else '&gt;'} {fmt(LAM_LIM, 0)}",
+           "liegt darunter" if r["lam_ok"] else "liegt darüber")]
+    Z += [("H", "Gesamtausmitte"),
+          ("e<sub>i</sub> = l<sub>0</sub>/400", f"{kz(l0cm)} / 400", f"{fmt(l0cm / 400.0, 3)} cm"),
+          ("e<sub>tot</sub> = e<sub>0</sub> + e<sub>i</sub>", f"{fmt(r['e0'], 1)} + {fmt(l0cm / 400.0, 3)}", f"{fmt(r['etot'], 3)} cm"),
+          ("l<sub>0</sub>/h", f"{kz(l0cm)} / {kz(h)}", kz(round(lh, 4))),
+          ("e<sub>tot</sub>/h", f"{fmt(r['etot'], 3)} / {kz(h)}", fmt(x, 5))]
+    zae = f"1 − (2,1 + 0,02 · {kz(round(lh, 4))}) · {fmt(x, 5)}"
+    nen = (f"1 + {kz(round(lh, 4))}² · (0,9 + 6 · {fmt(x, 5)}) · (0,8 + {kz1(phi)})/1000 · ({fmt(fcd_pl, 3)}/20)<sup>0,6</sup>")
+    Z += [("H", "Abminderungsbeiwert Φ  (Gl. 14.11)"),
+          ("Zähler = 1 − (2,1 + 0,02·l<sub>0</sub>/h)·e<sub>tot</sub>/h", zae, fmt(r["zaehler"], 4)),
+          ("Nenner = 1 + (l<sub>0</sub>/h)²·(0,9 + 6·e<sub>tot</sub>/h)·(0,8 + φ<sub>eff</sub>)/1000·(f<sub>cd,pl</sub>/20)<sup>0,6</sup>",
+           nen, fmt(r["nenner"], 4)),
+          ("Φ = Zähler/Nenner", f"{fmt(r['zaehler'], 4)} / {fmt(r['nenner'], 4)}",
+           f"<b>{fmt(r['theta'], 3)}</b>" + ("" if r["theta_roh"] >= 0 else " (negativ → 0)"))]
+    Z += [("H", "Maximale Tragfähigkeit"),
+          ("N<sub>Rd</sub> = b·h·f<sub>cd,pl</sub>·Φ  (Gl. 14.10)",
+           f"{fmt(b / 100, 2)} · {fmt(h / 100, 2)} · {fmt(fcd_pl, 3)} · {fmt(r['theta'], 3)}", f"{fmt(r['N_Rd_MN'], 4)} MN"),
+          ("<b>N<sub>Rd</sub></b> in kN", f"{fmt(r['N_Rd_MN'], 4)} · 1000",
+           f'<b style="color:#28a745;font-size:1.2em;">{fmt(r["N_Rd"], 1)} kN</b>'),
+          ("Ausnutzung N<sub>Ed</sub>/N<sub>Rd</sub>", f"{fmt(r['N_Ed'], 1)} / {fmt(r['N_Rd'], 1)}",
+           f"<b>{fmt(r['ausn'] * 100, 1)} %</b>")]
+    return _karte(f'<h3 style="margin-top:0;">{titel}</h3>{_tabelle(Z)}{status}')
 
 
 def _zahl(t):
