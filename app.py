@@ -231,13 +231,12 @@ with top_unb:
     with u2:
         st.markdown("Eine Zeile je Variante: `b h N_k [fck [e0]]` (cm, cm, kN charakteristisch, N/mm², cm). "
                     "Ohne e0 wird zentrisch gerechnet, ohne fck gilt der Wert in der Seitenleiste.")
-        ub_text = st.text_area("Varianten", "20 20 100\n25 25 167 25 2,5\n30 30 267", height=120, key="ub_var")
+        ub_text = st.text_area("Varianten", "20 20 188,0\n20 20 118,5 2\n25 25 341,8\n25 25 227,9 25 2,5\n30 30 537,7\n30 30 372,3 3,0", height=170, key="ub_var")
         if st.button("Varianten rechnen 📋", key="ub_var_btn"):
             ub_v_html = ub.varianten_unbewehrt(zeilen_ned(ub_text, l0), l0, fck, phi_ef=phi)
             pdf_knopf(lambda: pdf_export.pdf_bericht(
                 "Varianten – unbewehrte Stützen", "DIN EN 1992-1-1:2025-09, Abschnitt 14.4.5.2", [ub_v_html],
-                pdf_notizen(False, ["Eingabe (b h N<sub>k</sub> [f<sub>ck</sub> [e<sub>0</sub>]]): "
-                                    + _esc("; ".join(z.strip() for z in ub_text.splitlines() if z.strip()))]),
+                pdf_notizen(False),
                 querformat=True), "varianten_unbewehrt.pdf", "pdf_unb_var")
             html(ub_v_html)
 
