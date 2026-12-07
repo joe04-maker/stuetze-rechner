@@ -190,8 +190,7 @@ with top_bew:
             v_html = nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
             pdf_knopf(lambda: pdf_export.pdf_bericht(
                 "Varianten – bewehrte Stützen", UNTERTITEL, [v_html],
-                pdf_notizen(True, ["Eingabe (b h N<sub>k</sub> [f<sub>ck</sub> [e<sub>0</sub>]]): "
-                                   + _esc("; ".join(z.strip() for z in text.splitlines() if z.strip()))]),
+                pdf_notizen(True, 
                 querformat=True), "varianten_bewehrt.pdf", "pdf_bew_var")
             html(v_html)
 
