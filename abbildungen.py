@@ -255,13 +255,11 @@ def _system(ax, d, ymin, ymax, w, h):
     for xh in np.linspace(-0.7 * u, 0.9 * u, 6):
         ax.plot([xh, xh - 0.3 * u], [-0.8 * u, -1.15 * u], color=TINTE, lw=0.7)
     ax.add_patch(Circle((0, 0), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
-    # Kopf: Gelenk, seitlich gehalten (Pendelstab zur Wand)
+    # Kopf: Gelenk und seitlich gehaltenes Loslager (Dreieck mit Auflagerlinie, wie in der Skizze der Euler-Fälle)
     ax.add_patch(Circle((0, L), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
-    ax.plot([0.14 * u, 1.85 * u], [L, L], color=TINTE, lw=1.1)
-    ax.add_patch(Circle((1.85 * u, L), 0.12 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
-    ax.plot([2.15 * u, 2.15 * u], [L - 0.9 * u, L + 0.9 * u], color=TINTE, lw=1.4)
-    for yh in np.linspace(L - 0.9 * u, L + 0.6 * u, 6):
-        ax.plot([2.15 * u, 2.45 * u], [yh, yh + 0.3 * u], color=TINTE, lw=0.7)
+    ax.add_patch(Polygon([(0.14 * u, L), (0.95 * u, L + 0.45 * u), (0.95 * u, L - 0.45 * u)], closed=True,
+                         fc="white", ec=TINTE, lw=1.1, zorder=4))
+    ax.plot([1.25 * u, 1.25 * u], [L - 0.8 * u, L + 0.8 * u], color=TINTE, lw=1.3)
     # Last mit Ausmitte
     xn = -1.5 * u if e0 > 0 else 0.0
     ax.plot([min(xn, 0.0) - 0.35 * u, 0.35 * u], [L + 0.2 * u, L + 0.2 * u], color=TINTE, lw=2.2, solid_capstyle="butt")
@@ -278,7 +276,9 @@ def _system(ax, d, ymin, ymax, w, h):
         ax.plot([xl - 0.15 * u, xl + 0.15 * u], [y, y], color=TINTE, lw=0.8)
     ax.text(xl - 0.35 * u, L / 2.0, f"$l_0$ = {K(L, 2)} m", rotation=90, ha="center", va="center", fontsize=_FS + 0.5)
     # Imperfektion
-    ax.text(xc, -1.5 * u, f"Imperfektion\n$e_i$ = $l_0$/400 = {K(d['e_i'], 2)} mm", ha="center", va="top",
+    ax.text(xc, -1.5 * u, "Eulerfall 2\nbeidseitig gelenkig gelagert", ha="center", va="top", fontsize=_FS,
+            color=TINTE, linespacing=1.3)
+    ax.text(xc, -3.1 * u, f"Imperfektion\n$e_i$ = $l_0$/400 = {K(d['e_i'], 2)} mm", ha="center", va="top",
             fontsize=_FS, color=GRAU, linespacing=1.3)
 
 
@@ -424,7 +424,7 @@ def _querschnitt(ax, d, w, h):
 def _fig_system(d):
     L = d["l0"] / 1000.0
     u = 0.1 * L
-    ymin, ymax = -2.6 * u, L + 3.3 * u
+    ymin, ymax = -4.5 * u, L + 3.3 * u
     W = [1.35, 0.95, 2.5, 2.1]
     gap, links, unten, oben, H = 0.1, 0.06, 0.1, 0.42, 3.45
     fw = links + sum(W) + gap * (len(W) - 1) + 0.04
