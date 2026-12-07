@@ -3,6 +3,7 @@
 Das Bild gehört zu den aktuellen Eingaben und wird nach „Berechnen" unter dem Ergebnis gezeigt.
 """
 import io
+import math
 
 import matplotlib
 matplotlib.use("Agg")
@@ -182,3 +183,301 @@ def zeige_bewehrt(st, E):
             st.markdown(erlaeuterung(E, kurve), unsafe_allow_html=True)
         except Exception as ex:
             st.warning(f"Erläuterung nicht möglich: {ex}")
+
+
+# =============================================================================
+# Zeichnung: System, Normalkraft, Momente, Querschnitt
+# =============================================================================
+from matplotlib.patches import Rectangle, Circle, PathPatch, Polygon     # noqa: E402
+from matplotlib.path import Path                                         # noqa: E402
+
+BLASS_BLAU = "#DCE6F7"
+BLASS_GRAU = "#E6E6E6"
+_FS = 7.5
+
+
+def _pf(ax, p, q, farbe=TINTE, lw=0.9, stil="<->", ms=6):
+    """Pfeil oder Maßlinie von p nach q."""
+    ax.annotate("", xy=q, xytext=p, annotation_clip=False,
+                arrowprops=dict(arrowstyle=stil, color=farbe, lw=lw, shrinkA=0, shrinkB=0, mutation_scale=ms))
+
+
+def _achsen(fig, x0, breite, hoehe, unten):
+    """Zeichenfläche mit festen Maßen in Zoll (ohne Rahmen)."""
+    fw, fh = fig.get_size_inches()
+    ax = fig.add_axes([x0 / fw, unten / fh, breite / fw, hoehe / fh])
+    ax.axis("off")
+    return ax
+
+
+def _fenster(ax, xmin, xmax, ymin, ymax, w, h):
+    """Gleicher Maßstab in x und y: Das Fenster wird um den Inhalt so aufgezogen, dass es zur Fläche w : h passt."""
+    cx, cy = (xmin + xmax) / 2.0, (ymin + ymax) / 2.0
+    bx, by = xmax - xmin, ymax - ymin
+    if bx / by > w / h:
+        by = bx * h / w
+    else:
+        bx = by * w / h
+    ax.set_xlim(cx - bx / 2.0, cx + bx / 2.0)
+    ax.set_ylim(cy - by / 2.0, cy + by / 2.0)
+
+
+def _daten_bew(E):
+    S, k = E.S, E.kru
+    stab = dict(n=E.n_st, d=E.d_l, bue=E.d_bue, d1=S.d1) if (E.n_st and E.d_l) else None
+    hinweis = "" if k.theorie2 else "Theorie II. Ordnung nicht nötig ($\\lambda \\leq \\lambda_{lim}$)"
+    return dict(b=S.b, h=S.h, l0=S.l0, N=E.N_Ed / 1e3, e0=S.e0, e_i=k.e_i, e_fuss=k.e_fuss, e_kopf=k.e_kopf,
+                e2=k.e2, xi=k.xi_krit, stab=stab, hinweis=hinweis)
+
+
+def _daten_unb(r):
+    e_i = r["l0"] * 1000.0 / 400.0
+    return dict(b=r["b"] * 10.0, h=r["h"] * 10.0, l0=r["l0"] * 1000.0, N=r["N_Ed"], e0=r["e0"] * 10.0, e_i=e_i,
+                e_fuss=e_i, e_kopf=r["e0"] * 10.0 + e_i, e2=0.0, xi=1.0, stab=None,
+                hinweis="Theorie II. Ordnung: im Beiwert $\\Phi$ erfasst")
+
+
+# ---- System ------------------------------------------------------------------------------------------------------
+def _system(ax, d, ymin, ymax, w, h):
+    L = d["l0"] / 1000.0
+    u = 0.1 * L
+    e0 = d["e0"]
+    ax.set_ylim(ymin, ymax)
+    xr = (ymax - ymin) * w / h
+    xc = -0.45 * u
+    ax.set_xlim(xc - xr / 2.0, xc + xr / 2.0)
+    # Stütze
+    ax.plot([0, 0], [0, L], color=TINTE, lw=3.2, solid_capstyle="butt", zorder=3)
+    # Fuß: Festlager
+    ax.add_patch(Polygon([(0, 0), (-0.45 * u, -0.8 * u), (0.45 * u, -0.8 * u)], closed=True,
+                         fc="white", ec=TINTE, lw=1.1, zorder=4))
+    ax.plot([-0.9 * u, 0.9 * u], [-0.8 * u, -0.8 * u], color=TINTE, lw=1.1)
+    for xh in np.linspace(-0.7 * u, 0.9 * u, 6):
+        ax.plot([xh, xh - 0.3 * u], [-0.8 * u, -1.15 * u], color=TINTE, lw=0.7)
+    ax.add_patch(Circle((0, 0), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
+    # Kopf: Gelenk, seitlich gehalten (Pendelstab zur Wand)
+    ax.add_patch(Circle((0, L), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
+    ax.plot([0.14 * u, 1.85 * u], [L, L], color=TINTE, lw=1.1)
+    ax.add_patch(Circle((1.85 * u, L), 0.12 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
+    ax.plot([2.15 * u, 2.15 * u], [L - 0.9 * u, L + 0.9 * u], color=TINTE, lw=1.4)
+    for yh in np.linspace(L - 0.9 * u, L + 0.6 * u, 6):
+        ax.plot([2.15 * u, 2.45 * u], [yh, yh + 0.3 * u], color=TINTE, lw=0.7)
+    # Last mit Ausmitte
+    xn = -1.5 * u if e0 > 0 else 0.0
+    ax.plot([min(xn, 0.0) - 0.35 * u, 0.35 * u], [L + 0.2 * u, L + 0.2 * u], color=TINTE, lw=2.2, solid_capstyle="butt")
+    _pf(ax, (xn, L + 2.4 * u), (xn, L + 0.26 * u), farbe=ROT, lw=1.6, stil="-|>", ms=9)
+    ax.text(xn, L + 2.55 * u, f"$N_{{Ed}}$ = {K(d['N'], 1)} kN", color=ROT, ha="center", va="bottom", fontsize=_FS + 0.5)
+    if e0 > 0:
+        ax.plot([0, 0], [L + 0.3 * u, L + 1.4 * u], color=GRAU, lw=0.8, ls=(0, (4, 2)))
+        _pf(ax, (xn, L + 1.15 * u), (0, L + 1.15 * u))
+        ax.text(0.2 * u, L + 1.15 * u, f"$e_0$ = {K(e0, 0)} mm", ha="left", va="center", fontsize=_FS)
+    # Knicklänge
+    xl = -2.5 * u
+    _pf(ax, (xl, 0), (xl, L))
+    for y in (0.0, L):
+        ax.plot([xl - 0.15 * u, xl + 0.15 * u], [y, y], color=TINTE, lw=0.8)
+    ax.text(xl - 0.35 * u, L / 2.0, f"$l_0$ = {K(L, 2)} m", rotation=90, ha="center", va="center", fontsize=_FS + 0.5)
+    # Imperfektion
+    ax.text(xc, -1.5 * u, f"Imperfektion\n$e_i$ = $l_0$/400 = {K(d['e_i'], 2)} mm", ha="center", va="top",
+            fontsize=_FS, color=GRAU, linespacing=1.3)
+
+
+# ---- Normalkraft -------------------------------------------------------------------------------------------------
+def _nlinie(ax, d, ymin, ymax):
+    L = d["l0"] / 1000.0
+    ax.set_ylim(ymin, ymax)
+    ax.set_xlim(-0.12, 1.0)
+    ax.add_patch(Rectangle((0, 0), 0.78, L, fc=BLASS_BLAU, ec=TINTE, lw=1.0))
+    ax.plot([0, 0], [0, L], color=TINTE, lw=3.2, solid_capstyle="butt", zorder=4)
+    ax.text(0.39, L / 2.0, f"$N_{{Ed}}$\n{MINUS}{K(d['N'], 1)} kN", ha="center", va="center", fontsize=_FS + 0.5,
+            linespacing=1.4)
+    ax.text(0.39, L * 0.12, "Druck", ha="center", va="center", fontsize=_FS, color=GRAU)
+
+
+# ---- Momente -----------------------------------------------------------------------------------------------------
+def _mlinie(ax, d, ymin, ymax):
+    L = d["l0"] / 1000.0
+    N, e2, xik, ef, ek = d["N"], d["e2"], d["xi"], d["e_fuss"], d["e_kopf"]
+    ys = np.linspace(0.0, L, 161)
+    xi = ys / L
+    m0 = N * (ef + (ek - ef) * xi) / 1e3
+    m2 = N * e2 * np.sin(np.pi * xi) / 1e3
+    mt = m0 + m2
+    xm = float(mt.max()) or 1.0
+    ax.set_ylim(ymin, ymax)
+    ax.set_xlim(-0.06 * xm, 2.3 * xm)
+    ax.fill_betweenx(ys, 0, m0, color=BLASS_GRAU, lw=0)
+    if e2 > 1e-9:
+        ax.fill_betweenx(ys, m0, mt, color=BLASS_BLAU, lw=0)
+    ax.plot(m0, ys, color=GRAU, lw=1.0, ls=(0, (4, 2)))
+    ax.plot(mt, ys, color=TINTE, lw=2.0)
+    ax.plot([0, 0], [0, L], color=TINTE, lw=3.2, solid_capstyle="butt", zorder=4)
+    for y in (0.0, L):
+        ax.plot([0, 1.3 * xm], [y, y], color=GITTER, lw=0.6, ls=":", zorder=0)
+
+    def werte(x):
+        a = N * (ef + (ek - ef) * x) / 1e3
+        b = N * e2 * math.sin(math.pi * x) / 1e3
+        return a, b
+
+    def marke(x, text):
+        a, b = werte(x)
+        ax.plot([a + b], [x * L], "o", color=TINTE, ms=3.5, zorder=6)
+        ax.text(a + b + 0.07 * xm, x * L, text, ha="left", va="center", fontsize=_FS, linespacing=1.35)
+
+    def nur_m0(x):
+        return f"$M_{{0Ed}}$ = {K(werte(x)[0], 2)} kNm"
+
+    def mit_m2(x):
+        a, b = werte(x)
+        return f"$M_{{Ed}}$ = {K(a + b, 2)} kNm\n($M_{{0Ed}}$ {K(a, 2)} + $M_2$ {K(b, 2)})"
+
+    if e2 > 1e-9:
+        if xik >= 0.88:
+            marke(1.0 if xik >= 0.999 else xik, mit_m2(1.0 if xik >= 0.999 else xik))
+        else:
+            marke(1.0, nur_m0(1.0))
+        if 0.12 < xik < 0.88:
+            marke(xik, mit_m2(xik))
+        if xik <= 0.12:
+            marke(0.0 if xik <= 0.001 else xik, mit_m2(0.0 if xik <= 0.001 else xik))
+        else:
+            marke(0.0, nur_m0(0.0))
+    else:
+        if abs(ek - ef) < 1e-9:
+            a = werte(0.5)[0]
+            ax.plot([a], [L / 2.0], "o", color=TINTE, ms=3.5, zorder=6)
+            ax.text(a + 0.07 * xm, L / 2.0, f"$M_{{0Ed}}$ = {K(a, 2)} kNm\n(über die Höhe konstant)",
+                    ha="left", va="center", fontsize=_FS, linespacing=1.35)
+        else:
+            marke(1.0, nur_m0(1.0))
+            marke(0.0, nur_m0(0.0))
+    if d.get("hinweis") and e2 <= 1e-9:
+        ax.text(0.0, 0.085, d["hinweis"], transform=ax.transAxes, ha="left", va="bottom", fontsize=_FS - 0.5, color=GRAU)
+    handles = [Rectangle((0, 0), 1, 1, fc=BLASS_GRAU, ec=GRAU, lw=0.6)]
+    namen = ["$M_{0Ed}$: Theorie I. Ordnung, mit $e_i$"]
+    if e2 > 1e-9:
+        handles.append(Rectangle((0, 0), 1, 1, fc=BLASS_BLAU, ec=GRAU, lw=0.6))
+        namen.append("$M_2$: Theorie II. Ordnung")
+    ax.legend(handles, namen, loc="lower left", bbox_to_anchor=(-0.02, -0.01), frameon=False, fontsize=_FS - 0.5,
+              handlelength=1.2, handleheight=0.8, borderpad=0.2, labelspacing=0.35)
+
+
+# ---- Querschnitt -------------------------------------------------------------------------------------------------
+def _querschnitt(ax, d, w, h):
+    """Draufsicht: waagerecht die Höhe h (Richtung der Ausmitte, links wie im System), senkrecht die Breite b."""
+    Hh, B = d["h"], d["b"]
+    e0 = d["e0"]
+    stab = d["stab"]
+    _fenster(ax, -0.14 * Hh, 1.42 * Hh, -0.66 * B, 1.32 * B, w, h)
+    ax.add_patch(Rectangle((0, 0), Hh, B, fc=BLASS_GRAU, ec=TINTE, lw=1.4, zorder=1))
+    if stab:
+        n, dl, bue, d1 = stab["n"], stab["d"], stab["bue"], stab["d1"]
+        c = max(d1 - dl / 2.0 - bue, 0.0)
+        ci = c + bue
+        aussen = [(c, c), (Hh - c, c), (Hh - c, B - c), (c, B - c), (c, c)]
+        innen = [(ci, ci), (ci, B - ci), (Hh - ci, B - ci), (Hh - ci, ci), (ci, ci)]
+        cd = [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY]
+        ax.add_patch(PathPatch(Path(aussen + innen, cd + cd), fc="#6A6A6A", ec="none", zorder=2))
+        ns = max(n // 2, 1)
+        ys = np.linspace(d1, B - d1, ns) if ns > 1 else [B / 2.0]
+        for x in (d1, Hh - d1):
+            for y in ys:
+                ax.add_patch(Circle((x, y), dl / 2.0, fc=TINTE, ec="white", lw=0.5, zorder=3))
+    # Schwerpunkt und Lastangriff
+    xs, ym = Hh / 2.0, B / 2.0
+    ax.plot([xs - 0.05 * Hh, xs + 0.05 * Hh], [ym, ym], color=TINTE, lw=0.8, zorder=4)
+    ax.plot([xs, xs], [ym - 0.05 * B, ym + 0.05 * B], color=TINTE, lw=0.8, zorder=4)
+    ax.text(xs + 0.07 * Hh, ym - 0.01 * B, "SP", ha="left", va="center", fontsize=_FS - 0.5, color=GRAU)
+    px = xs - e0
+    ax.plot([px], [ym], "o", color=ROT, ms=5, zorder=6)
+    ax.text(px, ym + 0.08 * B, "$N_{Ed}$", color=ROT, ha="center", va="bottom", fontsize=_FS, zorder=6)
+    if e0 > 0:
+        _pf(ax, (px, ym - 0.1 * B), (xs, ym - 0.1 * B), lw=0.8, ms=5)
+        ax.text((px + xs) / 2.0, ym - 0.14 * B, "$e_0$", ha="center", va="top", fontsize=_FS)
+    # Maße
+    yd = -0.17 * B
+    for x in (0.0, Hh):
+        ax.plot([x, x], [-0.02 * B, yd - 0.03 * B], color=TINTE, lw=0.6)
+    _pf(ax, (0, yd), (Hh, yd))
+    ax.text(xs, yd - 0.04 * B, f"h = {K(Hh / 10, 0)} cm", ha="center", va="top", fontsize=_FS)
+    xd = Hh + 0.17 * Hh
+    for y in (0.0, B):
+        ax.plot([Hh + 0.02 * Hh, xd + 0.03 * Hh], [y, y], color=TINTE, lw=0.6)
+    _pf(ax, (xd, 0), (xd, B))
+    ax.text(xd + 0.06 * Hh, B / 2.0, f"b = {K(B / 10, 0)} cm", rotation=90, ha="left", va="center", fontsize=_FS)
+    if stab:
+        yo = B + 0.14 * B
+        for x in (0.0, stab["d1"]):
+            ax.plot([x, x], [B + 0.02 * B, yo + 0.03 * B], color=TINTE, lw=0.6)
+        _pf(ax, (0, yo), (stab["d1"], yo), lw=0.8, ms=5)
+        ax.text(stab["d1"] + 0.04 * Hh, yo + 0.02 * B, f"$d_1$ = {K(stab['d1'], 0)} mm", ha="left", va="bottom",
+                fontsize=_FS)
+        c = max(stab["d1"] - stab["d"] / 2.0 - stab["bue"], 0.0)
+        text = (f"{stab['n']} Ø{stab['d']}, Bügel Ø{K(stab['bue'], 0)}\n$c_{{nom}}$ = {K(c, 0)} mm")
+    else:
+        text = "unbewehrt"
+    ax.text(xs, -0.46 * B, text, ha="center", va="top", fontsize=_FS + 0.5, linespacing=1.35)
+
+
+# ---- Gesamtbild --------------------------------------------------------------------------------------------------
+def _fig_system(d):
+    L = d["l0"] / 1000.0
+    u = 0.1 * L
+    ymin, ymax = -2.6 * u, L + 3.3 * u
+    W = [1.35, 0.95, 2.5, 2.1]
+    gap, links, unten, oben, H = 0.1, 0.06, 0.1, 0.42, 3.45
+    fw = links + sum(W) + gap * (len(W) - 1) + 0.04
+    titel = ["System", "Normalkraft", "Biegemoment", "Querschnitt (Draufsicht)"]
+    with plt.rc_context(_RC):
+        fig = plt.figure(figsize=(fw, unten + H + oben))
+        x = links
+        achsen = []
+        for b in W:
+            achsen.append(_achsen(fig, x, b, H, unten))
+            x += b + gap
+        _system(achsen[0], d, ymin, ymax, W[0], H)
+        _nlinie(achsen[1], d, ymin, ymax)
+        _mlinie(achsen[2], d, ymin, ymax)
+        _querschnitt(achsen[3], d, W[3], H)
+        x = links
+        for b, t in zip(W, titel):
+            fig.text((x + b / 2.0) / fw, (unten + H + 0.14) / (unten + H + oben), t, ha="center", va="bottom",
+                     fontsize=9.5, fontweight="bold")
+            x += b + gap
+        return fig
+
+
+def fig_system(E):
+    return _fig_system(_daten_bew(E))
+
+
+def fig_system_unbew(r):
+    return _fig_system(_daten_unb(r))
+
+
+def png_system(E):
+    """Zeichnung der bewehrten Stütze als PNG (bytes) für das PDF. Bei einem Fehler leer (das PDF entsteht trotzdem)."""
+    try:
+        return _png(fig_system(E))
+    except Exception:
+        return ""
+
+
+def png_system_unbew(r):
+    try:
+        return _png(fig_system_unbew(r))
+    except Exception:
+        return ""
+
+
+def zeige_system(st, E):
+    with st.expander("📐 System, Schnittgrößen und Querschnitt", expanded=True):
+        _zeige(st, fig_system, E, breite=900)
+        st.caption("Zeichnung zur Berechnung. Der Querschnitt ist maßstäblich, das System schematisch.")
+
+
+def zeige_system_unbew(st, r):
+    with st.expander("📐 System, Schnittgrößen und Querschnitt", expanded=True):
+        _zeige(st, fig_system_unbew, r, breite=900)
+        st.caption("Zeichnung zur Berechnung. Der Querschnitt ist maßstäblich, das System schematisch.")

@@ -27,8 +27,8 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import (BaseDocTemplate, Frame, Image, PageTemplate, Paragraph, Spacer, Table,
-                                TableStyle)
+from reportlab.platypus import (BaseDocTemplate, Frame, Image, PageBreak, PageTemplate, Paragraph, Spacer,
+                                Table, TableStyle)
 from reportlab.platypus.flowables import HRFlowable
 
 PROGRAMM = "Tragfähigkeit von Betonstützen · Berechnungsprogramm"
@@ -465,7 +465,9 @@ def pdf_bericht(titel, untertitel="", teile=(), notizen=(), querformat=False):
     if notizen:
         story.append(Spacer(1, 4))
     for teil in teile:
-        if isinstance(teil, (bytes, bytearray)):
+        if isinstance(teil, str) and teil.strip() == "<pagebreak>":      # Seitenumbruch zwischen mehreren Berechnungen
+            story.append(PageBreak())
+        elif isinstance(teil, (bytes, bytearray)):
             bw, bh = ImageReader(io.BytesIO(teil)).getSize()
             w = min(breite, 165 * mm)
             h = w * bh / bw
