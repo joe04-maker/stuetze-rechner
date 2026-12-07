@@ -209,10 +209,7 @@ with top_bew:
 
 
 with top_unb:
-    st.markdown("Unbewehrte Stütze nach DIN EN 1992-1-1:2025-09, 14.4.5.2: N<sub>Rd</sub> = b·h·f<sub>cd,pl</sub>·Φ (Gl. 14.10), "
-                "Φ nach Gl. (14.11), f<sub>cd,pl</sub> = 0,8·f<sub>cd</sub> (Gl. 14.1), f<sub>cd</sub> = 0,85·f<sub>ck</sub>/1,5. "
-                "Knicklänge l<sub>0</sub>, f<sub>ck</sub> und Kriechzahl φ<sub>eff</sub> kommen aus der Seitenleiste.",
-                unsafe_allow_html=True)
+    st.markdown("Unbewehrte Stütze nach DIN EN 1992-1-1:2025-09, 14.4.5.2")
     u1, u2 = st.tabs(["Einzelberechnung", "Varianten"])
     with u1:
         a1, a2, a5, a6 = st.columns(4)
