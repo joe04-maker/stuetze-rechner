@@ -190,9 +190,17 @@ def zeige_bewehrt(st, E):
 # =============================================================================
 from matplotlib.patches import Rectangle, Circle, PathPatch, Polygon     # noqa: E402
 from matplotlib.path import Path                                         # noqa: E402
+from matplotlib.lines import Line2D                                      # noqa: E402
 
 BLASS_BLAU = "#DCE6F7"
 BLASS_GRAU = "#E6E6E6"
+# Farben der Schnittgrößen: je Größe eine eigene Farbe
+C_N = "#8E44AD"       # Normalkraft N_Ed und Drucklinie (violett)
+C_M0 = "#D9690A"      # Moment M0Ed, Theorie I. Ordnung (orange)
+C_M2 = "#2A6BD1"      # Zusatzmoment M2, Theorie II. Ordnung (blau)
+F_N = "#EADCF2"       # helle Fläche zu N
+F_M0 = "#FBE0C8"      # helle Fläche zu M0Ed
+F_M2 = "#D5E3F8"      # helle Fläche zu M2
 _FS = 7.5
 
 
@@ -237,6 +245,18 @@ def _daten_unb(r):
                 hinweis="Theorie II. Ordnung: im Beiwert $\\Phi$ erfasst")
 
 
+def _krit_xi(d):
+    """Lage des maßgebenden Schnitts (0 = Fuß, 1 = Kopf); None, wenn er am Rand liegt oder Theorie II. Ordnung entfällt."""
+    xk = d["xi"]
+    return xk if (d["e2"] > 1e-9 and 0.02 < xk < 0.98) else None
+
+
+def _krit_linie(ax, d, x0, x1):
+    xk = _krit_xi(d)
+    if xk is not None:
+        ax.plot([x0, x1], [xk * d["l0"] / 1000.0] * 2, color=TINTE, lw=0.9, ls=(0, (5, 3)), zorder=2)
+
+
 # ---- System ------------------------------------------------------------------------------------------------------
 def _system(ax, d, ymin, ymax, w, h):
     L = d["l0"] / 1000.0
@@ -263,14 +283,25 @@ def _system(ax, d, ymin, ymax, w, h):
     # Last mit Ausmitte
     xn = -1.5 * u if e0 > 0 else 0.0
     ax.plot([min(xn, 0.0) - 0.35 * u, 0.35 * u], [L + 0.2 * u, L + 0.2 * u], color=TINTE, lw=2.2, solid_capstyle="butt")
-    _pf(ax, (xn, L + 2.4 * u), (xn, L + 0.26 * u), farbe=ROT, lw=1.6, stil="-|>", ms=9)
-    ax.text(xn, L + 2.55 * u, f"$N_{{Ed}}$ = {K(d['N'], 1)} kN", color=ROT, ha="center", va="bottom", fontsize=_FS + 0.5)
+    _pf(ax, (xn, L + 2.4 * u), (xn, L + 0.26 * u), farbe=C_N, lw=1.6, stil="-|>", ms=9)
+    ax.text(xn, L + 2.55 * u, f"$N_{{Ed}}$ = {K(d['N'], 1)} kN", color=C_N, ha="center", va="bottom", fontsize=_FS + 0.5)
     if e0 > 0:
         ax.plot([0, 0], [L + 0.3 * u, L + 1.4 * u], color=GRAU, lw=0.8, ls=(0, (4, 2)))
         _pf(ax, (xn, L + 1.15 * u), (0, L + 1.15 * u))
         ax.text(0.2 * u, L + 1.15 * u, f"$e_0$ = {K(e0, 0)} mm", ha="left", va="center", fontsize=_FS)
     # Knicklänge
     xl = -2.5 * u
+    _krit_linie(ax, d, xl + 0.3 * u, ax.get_xlim()[1])
+    xk = _krit_xi(d)
+    if xk is not None:
+        # Maßlinie x: vom Fuß bis zum maßgebenden Schnitt
+        yk, xm = xk * L, 1.45 * u
+        ax.plot([0.2 * u, xm + 0.2 * u], [0.0, 0.0], color=GRAU, lw=0.6)
+        _pf(ax, (xm, 0.0), (xm, yk))
+        for y in (0.0, yk):
+            ax.plot([xm - 0.15 * u, xm + 0.15 * u], [y, y], color=TINTE, lw=0.8)
+        ax.text(xm + 0.35 * u, yk / 2.0, f"$x$ = {K(yk, 2)} m", rotation=90, ha="center", va="center",
+                fontsize=_FS + 0.5)
     _pf(ax, (xl, 0), (xl, L))
     for y in (0.0, L):
         ax.plot([xl - 0.15 * u, xl + 0.15 * u], [y, y], color=TINTE, lw=0.8)
@@ -287,10 +318,11 @@ def _nlinie(ax, d, ymin, ymax):
     L = d["l0"] / 1000.0
     ax.set_ylim(ymin, ymax)
     ax.set_xlim(-0.12, 1.0)
-    ax.add_patch(Rectangle((0, 0), 0.78, L, fc=BLASS_BLAU, ec=TINTE, lw=1.0))
+    ax.add_patch(Rectangle((0, 0), 0.78, L, fc=F_N, ec=C_N, lw=1.2))
+    _krit_linie(ax, d, 0.0, 0.78)
     ax.plot([0, 0], [0, L], color=TINTE, lw=3.2, solid_capstyle="butt", zorder=4)
     ax.text(0.39, L / 2.0, f"$N_{{Ed}}$\n{MINUS}{K(d['N'], 1)} kN", ha="center", va="center", fontsize=_FS + 0.5,
-            linespacing=1.4)
+            linespacing=1.4, color=C_N, bbox=dict(fc=F_N, ec="none", pad=2.0))
     ax.text(0.39, L * 0.12, "Druck", ha="center", va="center", fontsize=_FS, color=GRAU)
 
 
@@ -306,11 +338,11 @@ def _mlinie(ax, d, ymin, ymax):
     xm = float(mt.max()) or 1.0
     ax.set_ylim(ymin, ymax)
     ax.set_xlim(-0.06 * xm, 2.3 * xm)
-    ax.fill_betweenx(ys, 0, m0, color=BLASS_GRAU, lw=0)
+    ax.fill_betweenx(ys, 0, m0, color=F_M0, lw=0)
     if e2 > 1e-9:
-        ax.fill_betweenx(ys, m0, mt, color=BLASS_BLAU, lw=0)
-    ax.plot(m0, ys, color=GRAU, lw=1.0, ls=(0, (4, 2)))
-    ax.plot(mt, ys, color=TINTE, lw=2.0)
+        ax.fill_betweenx(ys, m0, mt, color=F_M2, lw=0)
+    ax.plot(m0, ys, color=C_M0, lw=1.4)
+    ax.plot(mt, ys, color=TINTE if e2 > 1e-9 else C_M0, lw=2.0)    # ohne M2 ist M0Ed das Gesamtmoment
     ax.plot([0, 0], [0, L], color=TINTE, lw=3.2, solid_capstyle="butt", zorder=4)
     for y in (0.0, L):
         ax.plot([0, 1.3 * xm], [y, y], color=GITTER, lw=0.6, ls=":", zorder=0)
@@ -320,10 +352,14 @@ def _mlinie(ax, d, ymin, ymax):
         b = N * e2 * math.sin(math.pi * x) / 1e3
         return a, b
 
-    def marke(x, text):
+    xk = _krit_xi(d)
+    if xk is not None:
+        _krit_linie(ax, d, 0.0, sum(werte(xk)))
+
+    def marke(x, text, farbe=TINTE):
         a, b = werte(x)
-        ax.plot([a + b], [x * L], "o", color=TINTE, ms=3.5, zorder=6)
-        ax.text(a + b + 0.07 * xm, x * L, text, ha="left", va="center", fontsize=_FS, linespacing=1.35)
+        ax.plot([a + b], [x * L], "o", color=farbe, ms=3.5, zorder=6)
+        ax.text(a + b + 0.07 * xm, x * L, text, ha="left", va="center", fontsize=_FS, linespacing=1.35, color=farbe)
 
     def nur_m0(x):
         return f"$M_{{0Ed}}$ = {K(werte(x)[0], 2)} kNm"
@@ -336,29 +372,34 @@ def _mlinie(ax, d, ymin, ymax):
         if xik >= 0.88:
             marke(1.0 if xik >= 0.999 else xik, mit_m2(1.0 if xik >= 0.999 else xik))
         else:
-            marke(1.0, nur_m0(1.0))
+            marke(1.0, nur_m0(1.0), C_M0)
         if 0.12 < xik < 0.88:
             marke(xik, mit_m2(xik))
         if xik <= 0.12:
             marke(0.0 if xik <= 0.001 else xik, mit_m2(0.0 if xik <= 0.001 else xik))
         else:
-            marke(0.0, nur_m0(0.0))
+            marke(0.0, nur_m0(0.0), C_M0)
     else:
         if abs(ek - ef) < 1e-9:
             a = werte(0.5)[0]
-            ax.plot([a], [L / 2.0], "o", color=TINTE, ms=3.5, zorder=6)
+            ax.plot([a], [L / 2.0], "o", color=C_M0, ms=3.5, zorder=6)
             ax.text(a + 0.07 * xm, L / 2.0, f"$M_{{0Ed}}$ = {K(a, 2)} kNm\n(über die Höhe konstant)",
-                    ha="left", va="center", fontsize=_FS, linespacing=1.35)
+                    ha="left", va="center", fontsize=_FS, linespacing=1.35, color=C_M0)
         else:
-            marke(1.0, nur_m0(1.0))
-            marke(0.0, nur_m0(0.0))
+            marke(1.0, nur_m0(1.0), C_M0)
+            marke(0.0, nur_m0(0.0), C_M0)
     if d.get("hinweis") and e2 <= 1e-9:
         ax.text(0.0, 0.085, d["hinweis"], transform=ax.transAxes, ha="left", va="bottom", fontsize=_FS - 0.5, color=GRAU)
-    handles = [Rectangle((0, 0), 1, 1, fc=BLASS_GRAU, ec=GRAU, lw=0.6)]
+    handles = [Rectangle((0, 0), 1, 1, fc=F_M0, ec=C_M0, lw=1.0)]
     namen = ["$M_{0Ed}$: Theorie I. Ordnung, mit $e_i$"]
     if e2 > 1e-9:
-        handles.append(Rectangle((0, 0), 1, 1, fc=BLASS_BLAU, ec=GRAU, lw=0.6))
+        handles.append(Rectangle((0, 0), 1, 1, fc=F_M2, ec=C_M2, lw=1.0))
         namen.append("$M_2$: Theorie II. Ordnung")
+        handles.append(Rectangle((0, 0), 1, 1, fc="white", ec=TINTE, lw=1.2))
+        namen.append("$M_{Ed}$ = $M_{0Ed}$ + $M_2$")
+        if xk is not None:
+            handles.append(Line2D([0], [0], color=TINTE, lw=0.9, ls=(0, (5, 3))))
+            namen.append(f"Maßgebender Schnitt: $x$ = {K(xk * L, 2)} m vom Fuß ($\\xi$ = {K(xk, 2)})")
     ax.legend(handles, namen, loc="lower left", bbox_to_anchor=(-0.02, -0.01), frameon=False, fontsize=_FS - 0.5,
               handlelength=1.2, handleheight=0.8, borderpad=0.2, labelspacing=0.35)
 
@@ -390,8 +431,8 @@ def _querschnitt(ax, d, w, h):
     ax.plot([xs, xs], [ym - 0.05 * B, ym + 0.05 * B], color=TINTE, lw=0.8, zorder=4)
     ax.text(xs + 0.07 * Hh, ym - 0.01 * B, "SP", ha="left", va="center", fontsize=_FS - 0.5, color=GRAU)
     px = xs - e0
-    ax.plot([px], [ym], "o", color=ROT, ms=5, zorder=6)
-    ax.text(px, ym + 0.08 * B, "$N_{Ed}$", color=ROT, ha="center", va="bottom", fontsize=_FS, zorder=6)
+    ax.plot([px], [ym], "o", color=C_N, ms=5, zorder=6)
+    ax.text(px, ym + 0.08 * B, "$N_{Ed}$", color=C_N, ha="center", va="bottom", fontsize=_FS, zorder=6)
     if e0 > 0:
         _pf(ax, (px, ym - 0.1 * B), (xs, ym - 0.1 * B), lw=0.8, ms=5)
         ax.text((px + xs) / 2.0, ym - 0.14 * B, "$e_0$", ha="center", va="top", fontsize=_FS)
