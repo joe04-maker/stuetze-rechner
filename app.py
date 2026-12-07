@@ -184,7 +184,7 @@ with top_bew:
     with tab2:
         st.markdown("Eine Zeile je Variante: `b h N_k [fck [e0]]` (cm, cm, kN charakteristisch, N/mm², cm). "
                     "Ohne e0 wird zentrisch gerechnet, ohne fck gilt der Wert links.")
-                text = st.text_area("Varianten", "20 20 406,6\n20 20 325,4 25 2\n25 25 634,4\n25 25 517,7 25 2,5\n30 30 897,1\n30 30 728,6 25 3",
+                    text = st.text_area("Varianten", "20 20 406,6\n20 20 325,4 25 2\n25 25 634,4\n25 25 517,7 25 2,5\n30 30 897,1\n30 30 728,6 25 3",
                             height=170)
         if st.button("Varianten rechnen 📋"):
             v_html = nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
