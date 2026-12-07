@@ -148,7 +148,7 @@ with st.sidebar:
 top_bew, top_unb, top_vg = st.tabs(["Bewehrte Stütze", "Unbewehrte Stütze", "Vergleich bewehrt ↔ unbewehrt"])
 
 with top_bew:
-     st.markdown("Bewehrte Stütze nach DIN EN 1992-1-1:2025-09, Nennkrümmungsverfahren (Anhang O.7)")
+    st.markdown("Bewehrte Stütze nach DIN EN 1992-1-1:2025-09, Nennkrümmungsverfahren (Anhang O.7)")
     tab1, tab2, tab3 = st.tabs(["Einzelberechnung", "Varianten", "Vergleich mit mb"])
 
     with tab1:
