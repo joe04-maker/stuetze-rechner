@@ -84,7 +84,7 @@ def ausgabe_unbewehrt(r):
           ("f<sub>cd,pl</sub> = k<sub>c,pl</sub>·f<sub>cd</sub>  (Gl. 14.1)", f"{kz(KC_PL)} · {fmt(fcd, 3)}",
            f"{fmt(fcd_pl, 3)} MN/m²")]
     Z += [("H", "Schlankheit"),
-          ("l<sub>0</sub> = β·l", "als Knicklänge eingegeben", f"{kz(l0cm)} cm"),
+          ("l<sub>0</sub> = β·l", "Knicklänge", f"{kz(l0cm)} cm"),
           ("i = h/√12", f"{kz(h)} / √12", f"{fmt(r['i'], 3)} cm"),
           ("λ = l<sub>0</sub>/i", f"{kz(l0cm)} / {fmt(r['i'], 3)}", fmt(r["lam"], 2))]
     Z += [("H", "Gesamtausmitte"),
