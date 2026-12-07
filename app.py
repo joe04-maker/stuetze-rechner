@@ -17,7 +17,7 @@ except Exception as _ex:
 
 st.set_page_config(page_title="Tragfähigkeit von Betonstützen", page_icon="🏗️", layout="wide")
 st.title("🏗️ Tragfähigkeit von Betonstützen")
-st.caption("Bewehrte und unbewehrte Rechteckstütze · Nennkrümmungsverfahren nach DIN EN 1992-1-1")
+st.caption("Bewehrte und unbewehrte Rechteckstütze")
 
 def html(text):
     st.markdown(text, unsafe_allow_html=True)
