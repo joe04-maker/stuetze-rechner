@@ -17,7 +17,7 @@ except Exception as _ex:
 
 st.set_page_config(page_title="Tragfähigkeit von Betonstützen", page_icon="🏗️", layout="wide")
 st.title("🏗️ Tragfähigkeit von Betonstützen")
-st.caption("Bewehrte und unbewehrte Rechteckstütze")
+st.caption("Bewehrte und unbewehrte Rechteckstütze nach DIN EN 1992-1-1:2025-09")
 
 def html(text):
     st.markdown(text, unsafe_allow_html=True)
@@ -148,7 +148,7 @@ with st.sidebar:
 top_bew, top_unb, top_vg = st.tabs(["Bewehrte Stütze", "Unbewehrte Stütze", "Vergleich bewehrt ↔ unbewehrt"])
 
 with top_bew:
-    st.markdown("Bewehrte Stütze nach DIN EN 1992-1-1:2025-09, Nennkrümmungsverfahren (Anhang O.7)")
+    st.markdown("Bewehrte Stütze: Nennkrümmungsverfahren (Anhang O.7)")
     tab1, tab2, tab3 = st.tabs(["Einzelberechnung", "Varianten", "Vergleich mit mb"])
 
     with tab1:
@@ -210,7 +210,7 @@ with top_bew:
 
 
 with top_unb:
-    st.markdown("Unbewehrte Stütze nach DIN EN 1992-1-1:2025-09, 14.4.5.2")
+    st.markdown("Unbewehrte Stütze: vereinfachtes Verfahren (Abschnitt 14.4.5.2)")
     u1, u2 = st.tabs(["Einzelberechnung", "Varianten"])
     with u1:
         a1, a2, a5, a6 = st.columns(4)
