@@ -549,15 +549,23 @@ def _karte(inhalt, farbe="#007bff"):
 
 
 def _tabelle(zeilen):
-    """Zweispaltige Liste (Name | Wert) mit Zwischenüberschriften ("H", Text)."""
-    html = '<table style="border-collapse:collapse;font-size:0.95em;color:#222;">'
+    """Rechenweg-Tabelle. Zeilen: ("H", Text) = Zwischenüberschrift; (Name, Wert) = Angabe ohne Rechnung;
+    (Formel, Eingesetzt, Ergebnis) = Rechenschritt. Gibt es Rechenschritte, entsteht die Dreispaltentabelle."""
+    th = ("padding:6px 14px 6px 6px;background:#e3ebf3;border-bottom:2px solid #9fb0c0;"
+          "text-align:left;font-weight:600;")
+    html = ('<table class="rechenweg" style="border-collapse:collapse;font-size:0.95em;color:#222;width:100%;">'
+            '<tr>' + "".join(f'<th style="{th}">{t}</th>' for t in ("Formel", "Eingesetzt", "Ergebnis")) + '</tr>')
     for z in zeilen:
         if z[0] == "H":
-            html += (f'<tr><td colspan="2" style="padding:12px 4px 4px 0;font-weight:bold;'
+            html += (f'<tr><td colspan="3" style="padding:12px 4px 4px 0;font-weight:bold;'
                      f'border-bottom:1px solid #9fb0c0;">{z[1]}</td></tr>')
+        elif len(z) == 3:
+            html += (f'<tr><td style="padding:3px 18px 3px 0;vertical-align:top;">{z[0]}</td>'
+                     f'<td style="padding:3px 18px 3px 0;vertical-align:top;color:#444;">{z[1]}</td>'
+                     f'<td style="padding:3px 0;vertical-align:top;">{z[2]}</td></tr>')
         else:
-            html += (f'<tr><td style="padding:3px 28px 3px 0;">{z[0]}</td>'
-                     f'<td style="padding:3px 0;">{z[1]}</td></tr>')
+            html += (f'<tr><td style="padding:3px 18px 3px 0;vertical-align:top;">{z[0]}</td>'
+                     f'<td colspan="2" style="padding:3px 0;vertical-align:top;">{z[1]}</td></tr>')
     return html + "</table>"
 
 
@@ -677,82 +685,175 @@ def ausgabe(E):
                f"{fmt(As_massg / 4 / 100, 3)} cm²" + (" (M: Mindestbewehrung maßgebend)"
                                                     if E.As_erf is not None and E.As_min > E.As_erf else ""))
 
-    zeilen = [
-        ("H", "Eingang"),
-        ("Querschnitt b × h", f"{fmt(S.b / 10, 0)} × {fmt(S.h / 10, 0)} cm, C{S.fck:.0f}/B500B, l<sub>0</sub> = {fmt(S.l0 / 1000)} m"),
-        ("Bewehrung", f"{E.n_st} Ø{E.d_l}" + (" (je Ecke 1 Stab)" if E.n_st == 4 else "")
-         + f" → A<sub>s</sub> = {fmt(E.As_gew / 100, 3)} cm² (" + ("vorgegeben" if E.modus == "fix" else "automatisch gewählt: zuerst 4 Stäbe, Ø steigend") + ")"),
-        ("N<sub>Ed</sub>", f"{fmt(N_Ed / 1000, 2)} kN"),
-        ("Lastausmitte e<sub>0</sub> (am Kopf)", f"{fmt(S.e0 / 10, 2)} cm"),
-    ] + ([("H", f"Betondeckung nach EC2 (DIN EN 1992-1-1:2025-09, 6.5), Expositionsklasse {E.deckung['expo']}"),
-        ("Verfahren / Klasse / Nutzungsdauer", f"{E.deckung['verfahren']}: {E.deckung['klasse']}, {E.deckung['nd']} Jahre"),
-        ("c<sub>min,dur</sub> (Tabelle 6.3 / 6.4 bzw. P.2)", f"{fmt(E.deckung['c_min_dur'], 0)} mm"),
-        ("c<sub>min,b</sub> = Stabdurchmesser (Bügel)", f"{fmt(E.deckung['c_min_b'], 0)} mm"),
-        ("c<sub>min</sub> = max(c<sub>min,dur</sub>; c<sub>min,b</sub>; 10 mm)  (6.2)", f"{fmt(E.deckung['c_min'], 0)} mm"),
-        (f"Δc<sub>dev</sub> (Tabelle 6.7, {E.deckung['dc_dev_fall'].split(':')[0]})", f"{fmt(E.deckung['dc_dev'], 0)} mm"),
-        ("c<sub>nom</sub> = c<sub>min</sub> + Δc<sub>dev</sub>  (6.1)", f"<b>{fmt(E.deckung['c_nom'], 0)} mm</b>")]
-        if E.deckung else [("H", "Achsabstand")]) + [
-        ("Achsabstand d<sub>1</sub> = c<sub>nom</sub> + Ø<sub>Bügel</sub> + Ø<sub>Längsstab</sub>/2" if not E.d1_manuell
-         else "Achsabstand d<sub>1</sub> (von Hand vorgegeben)", f"{fmt(S.d1, 1)} mm"),
-        ("Nutzhöhe d = h − d<sub>1</sub>", f"{fmt(S.h - S.d1, 1)} mm"),
-        ("H", "Baustoffe"),
-        ("f<sub>cd</sub> / f<sub>yd</sub>", f"{fmt(S.fcd, 3)} / {fmt(S.fyd, 3)} N/mm²"),
-        ("ω = A<sub>s</sub>·f<sub>yd</sub>/(A<sub>c</sub>·f<sub>cd</sub>)", fmt(k.omega, 4)),
-        ("H", "Schlankheit"),
-        ("i / λ", f"{fmt(S.i, 2)} mm / {fmt(k.lam, 2)}"),
-        ("n = N<sub>Ed</sub>/(A<sub>c</sub>·f<sub>cd</sub>)", fmt(k.n, 4)),
-        *([("λ<sub>lim</sub> (NA 5.8.3.1)", fmt(k.lam_lim, 2) + (" → Theorie II. Ordnung nötig" if k.theorie2 else " → Theorie I. Ordnung genügt"))]
-          if S.ausgabe == "2011" else
-          [("λ<sub>lim</sub> = 20·A·B·C/√n (DIN EN 1992-1-1:2025-09, Gl. O.12)", fmt(k.lam_lim, 2) + (" → Theorie II. Ordnung nötig" if k.theorie2 else " → Theorie I. Ordnung genügt")),
-           ("A = 1/(1+0,2·φ<sub>ef</sub>) / B = √(1+2ω) / C = 1,7 − r<sub>m</sub>", f"{fmt(k.abc[0], 3)} / {fmt(k.abc[1], 3)} / {fmt(k.abc[2], 2)} (r<sub>m</sub> = 1,0 angesetzt)")]),
-        ("H", "Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = 10)"),
-        ("e<sub>i</sub> = l<sub>0</sub>/400", f"{fmt(k.e_i / 10, 2)} cm"),
-    ]
+    # ---------- Rechenweg: Formel | Eingesetzt | Ergebnis ----------
+    def kz(x):                                     # Zahl ohne überflüssige Nullen
+        return f"{x:g}".replace(".", ",")
+
+    def kz1(x):                                    # mindestens eine Nachkommastelle (2,0)
+        t = f"{x:g}"
+        return (t if "." in t else t + ".0").replace(".", ",")
+
+    def gz(x, nd=0):                               # große Zahl, Tausender durch geschütztes Leerzeichen
+        return f"{x:,.{nd}f}".replace(",", " ").replace(".", ",")
+
+    def sci(x, nd=3):                              # 3,294·10⁻⁵
+        if not x:
+            return "0"
+        ex = math.floor(math.log10(abs(x)))
+        return f"{x / 10 ** ex:.{nd}f}".replace(".", ",") + "·10<sup>" + str(ex).replace("-", "−") + "</sup>"
+
+    As, Ac, fcd, fyd = E.As_gew, S.Ac, S.fcd, S.fyd
+    eps_yd = fyd / ES
+    nu = 1.0 + k.omega
+    ist2011 = S.ausgabe == "2011"
+    Z = []
+
+    def H(text):                                   # Zwischenüberschrift
+        Z.append(("H", text))
+
+    def I(name, wert):                             # Angabe ohne Rechnung
+        Z.append((name, wert))
+
+    def R(formel, eingesetzt, ergebnis):           # Rechenschritt
+        Z.append((formel, eingesetzt, ergebnis))
+
+    H("Eingang")
+    I("Querschnitt b × h", f"{fmt(S.b / 10, 0)} × {fmt(S.h / 10, 0)} cm, C{S.fck:.0f}/B500B, l<sub>0</sub> = {fmt(S.l0 / 1000)} m")
+    I("Bewehrung", f"{E.n_st} Ø{E.d_l}" + (" (je Ecke 1 Stab)" if E.n_st == 4 else "")
+      + f" → A<sub>s</sub> = {fmt(E.As_gew / 100, 3)} cm² (" + ("vorgegeben" if E.modus == "fix" else "automatisch gewählt: zuerst 4 Stäbe, Ø steigend") + ")")
+    I("N<sub>Ed</sub>", f"{fmt(N_Ed / 1000, 2)} kN")
+    I("Lastausmitte e<sub>0</sub> (am Kopf)", f"{fmt(S.e0 / 10, 2)} cm = {fmt(S.e0, 1)} mm")
+
+    if E.deckung:
+        dk = E.deckung
+        H(f"Betondeckung nach EC2 (DIN EN 1992-1-1:2025-09, 6.5), Expositionsklasse {dk['expo']}")
+        I("Verfahren / Klasse / Nutzungsdauer", f"{dk['verfahren']}: {dk['klasse']}, {dk['nd']} Jahre")
+        I("c<sub>min,dur</sub> (Tabelle 6.3 / 6.4 bzw. P.2)", f"{fmt(dk['c_min_dur'], 0)} mm")
+        I("c<sub>min,b</sub> = Stabdurchmesser (Bügel)", f"{fmt(dk['c_min_b'], 0)} mm")
+        R("c<sub>min</sub> = max(c<sub>min,dur</sub>; c<sub>min,b</sub>; 10 mm)  (6.2)",
+          f"max({fmt(dk['c_min_dur'], 0)}; {fmt(dk['c_min_b'], 0)}; 10)", f"{fmt(dk['c_min'], 0)} mm")
+        I(f"Δc<sub>dev</sub> (Tabelle 6.7, {dk['dc_dev_fall'].split(':')[0]})", f"{fmt(dk['dc_dev'], 0)} mm")
+        R("c<sub>nom</sub> = c<sub>min</sub> + Δc<sub>dev</sub>  (6.1)",
+          f"{fmt(dk['c_min'], 0)} + {fmt(dk['dc_dev'], 0)}", f"<b>{fmt(dk['c_nom'], 0)} mm</b>")
+
+    H("Achsabstand")
+    if E.d1_manuell:
+        I("Achsabstand d<sub>1</sub> (von Hand vorgegeben)", f"{fmt(S.d1, 1)} mm")
+    else:
+        c_nom_v = S.d1 - E.d_bue - E.d_l / 2.0
+        R("d<sub>1</sub> = c<sub>nom</sub> + Ø<sub>Bügel</sub> + Ø<sub>Längsstab</sub>/2",
+          f"{kz(round(c_nom_v, 1))} + {kz(E.d_bue)} + {kz(E.d_l)}/2", f"{fmt(S.d1, 1)} mm")
+    R("Nutzhöhe d = h − d<sub>1</sub>", f"{kz(S.h)} − {fmt(S.d1, 1)}", f"{fmt(S.h - S.d1, 1)} mm")
+
+    H("Baustoffe und Querschnitt")
+    R("A<sub>c</sub> = b·h", f"{kz(S.b)} · {kz(S.h)}", f"{gz(Ac)} mm²")
+    R("A<sub>s</sub> = n·π·Ø²/4", f"{E.n_st} · π · {kz(E.d_l)}²/4", f"{fmt(As, 2)} mm²")
+    R("f<sub>cd</sub> = α<sub>cc</sub>·f<sub>ck</sub>/γ<sub>C</sub>", f"{kz(ALPHA_CC)} · {kz(S.fck)} / {kz(GAMMA_C)}", f"{fmt(fcd, 3)} N/mm²")
+    R("f<sub>yd</sub> = f<sub>yk</sub>/γ<sub>S</sub>", f"{kz(FYK)} / {kz(GAMMA_S)}", f"{fmt(fyd, 3)} N/mm²")
+    R("ε<sub>yd</sub> = f<sub>yd</sub>/E<sub>s</sub>", f"{fmt(fyd, 3)} / {gz(ES)}", fmt(eps_yd, 6))
+    R("ω = A<sub>s</sub>·f<sub>yd</sub>/(A<sub>c</sub>·f<sub>cd</sub>)",
+      f"{fmt(As, 2)} · {fmt(fyd, 3)} / ({gz(Ac)} · {fmt(fcd, 3)})", fmt(k.omega, 4))
+
+    H("Schlankheit" + ("" if ist2011 else " (Anhang O.6)"))
+    R("i = h/√12", f"{kz(S.h)} / √12", f"{fmt(S.i, 3)} mm")
+    R("λ = l<sub>0</sub>/i", f"{kz(S.l0)} / {fmt(S.i, 3)}", fmt(k.lam, 2))
+    R("n = N<sub>Ed</sub>/(A<sub>c</sub>·f<sub>cd</sub>)", f"{gz(N_Ed)} / ({gz(Ac)} · {fmt(fcd, 3)})", fmt(k.n, 4))
+    if ist2011:
+        R("λ<sub>lim</sub> = 25 (n ≥ 0,41) bzw. 16/√n  (NA 5.8.3.1)",
+          "25" if k.n >= 0.41 else f"16 / √{fmt(k.n, 4)}", fmt(k.lam_lim, 2))
+    else:
+        A_, B_, C_ = k.abc
+        R("A = 1/(1+0,2·φ<sub>eff</sub>)", f"1 / (1 + 0,2 · {kz1(S.phi_ef)})", fmt(A_, 3))
+        R("B = √(1+2ω)", f"√(1 + 2 · {fmt(k.omega, 4)})", fmt(B_, 3))
+        R("C = 1,7 − r<sub>m</sub>", "Ersatzwert nach O.6, wenn r<sub>m</sub> nicht bekannt", kz(C_))
+        R("λ<sub>lim</sub> = 20·A·B·C/√n  (DIN EN 1992-1-1:2025-09, Gl. O.12)",
+          f"20 · {fmt(A_, 3)} · {fmt(B_, 3)} · {kz(C_)} / √{fmt(k.n, 4)}", fmt(k.lam_lim, 2))
+    R("Prüfung: λ ≤ λ<sub>lim</sub> ?", f"{fmt(k.lam, 2)} {'&gt;' if k.theorie2 else '≤'} {fmt(k.lam_lim, 2)}",
+      "Theorie II. Ordnung nötig" if k.theorie2 else "Theorie I. Ordnung genügt")
+
+    H("Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = 10)")
+    R("e<sub>i</sub> = l<sub>0</sub>/400", f"{kz(S.l0)} / 400", f"{fmt(k.e_i, 2)} mm")
     if S.mit_emin:
-        zeilen.append(("e<sub>min</sub> = max(h/30; 20 mm), zusätzlich angesetzt", f"{fmt(k.e_min / 10, 2)} cm"))
-    zeilen += [
-        ("e<sub>Kopf</sub> = e<sub>0</sub> + e<sub>i</sub> / e<sub>Fuß</sub>", f"{fmt(k.e_kopf / 10, 2)} cm / {fmt(k.e_fuss / 10, 2)} cm"),
-    ]
+        R("e<sub>min</sub> = max(h/30; 20 mm), zusätzlich angesetzt", f"max({kz(S.h)}/30; 20)", f"{fmt(k.e_min, 2)} mm")
+        R("e<sub>Kopf</sub> = max(e<sub>0</sub> + e<sub>i</sub>; e<sub>min</sub>)",
+          f"max({fmt(S.e0, 2)} + {fmt(k.e_i, 2)}; {fmt(k.e_min, 2)})", f"{fmt(k.e_kopf, 2)} mm")
+        R("e<sub>Fuß</sub> = max(e<sub>i</sub>; e<sub>min</sub>)", f"max({fmt(k.e_i, 2)}; {fmt(k.e_min, 2)})", f"{fmt(k.e_fuss, 2)} mm")
+    else:
+        R("e<sub>Kopf</sub> = e<sub>0</sub> + e<sub>i</sub>", f"{fmt(S.e0, 2)} + {fmt(k.e_i, 2)}", f"{fmt(k.e_kopf, 2)} mm")
+        I("e<sub>Fuß</sub> = e<sub>i</sub> (nur Imperfektion)", f"{fmt(k.e_fuss, 2)} mm")
     if k.theorie2:
-        if S.ausgabe == "2011":      # k1 gibt es nur in DIN EN 1992-1-1/NA (2011); EN 1992-1-1:2023 kennt es nicht
-            zeilen += [
-                ("K<sub>r</sub>", fmt(k.Kr, 3)),
-                ("k<sub>1</sub> / K<sub>φ</sub>", f"{fmt(k.k1, 3)} / {fmt(k.Kphi, 3)}"),
-                ("1/r<sub>0</sub> = ε<sub>yd</sub>/(0,45·d)", f"{fmt(k.inv_r0 * 1000, 6)} 1/m"),
-                ("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr * k.Kphi * k.inv_r0 * 1000, 6)} 1/m"),
-                ("e<sub>2</sub> = k<sub>1</sub>·(1/r)·l<sub>0</sub>²/10", f"{fmt(k.e2 / 10, 3)} cm"),
-            ]
+        beta = max(0.0, 0.35 + S.fck / 200.0 - k.lam / 150.0)
+        kr_roh = (nu - k.n) / (nu - 0.4)
+        kr_note = " (auf 0 bzw. 1 begrenzt)" if abs(kr_roh - k.Kr) > 1e-9 else ""
+        dd = S.h - 2.0 * S.d1
+        R("n<sub>u</sub> = 1 + ω  (n<sub>bal</sub> = 0,4)", f"1 + {fmt(k.omega, 4)}", fmt(nu, 4))
+        R("K<sub>r</sub> = (n<sub>u</sub> − n)/(n<sub>u</sub> − n<sub>bal</sub>) ≤ 1",
+          f"({fmt(nu, 4)} − {fmt(k.n, 4)}) / ({fmt(nu, 4)} − 0,4)", fmt(k.Kr, 4) + kr_note)
+        R("β = 0,35 + f<sub>ck</sub>/200 − λ/150", f"0,35 + {kz(S.fck)}/200 − {fmt(k.lam, 2)}/150", fmt(beta, 3))
+        R("K<sub>φ</sub> = 1 + β·φ<sub>eff</sub>", f"1 + {fmt(beta, 3)} · {kz1(S.phi_ef)}", fmt(k.Kphi, 3))
+        if ist2011:
+            R("k<sub>1</sub> = 1 (λ ≥ 35) bzw. λ/10 − 2,5", f"λ = {fmt(k.lam, 2)}", fmt(k.k1, 3))
+            R("1/r<sub>0</sub> = ε<sub>yd</sub>/(0,45·d)", f"{fmt(eps_yd, 6)} / (0,45 · {fmt(S.h - S.d1, 1)})",
+              sci(k.inv_r0) + " mm<sup>−1</sup>")
+            inv_r_o_k1 = k.Kr * k.Kphi * k.inv_r0
+            R("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr, 4)} · {fmt(k.Kphi, 3)} · {sci(k.inv_r0)}",
+              sci(inv_r_o_k1) + " mm<sup>−1</sup>")
+            R("e<sub>2</sub> = k<sub>1</sub>·(1/r)·l<sub>0</sub>²/10", f"{fmt(k.k1, 3)} · {sci(inv_r_o_k1)} · {gz(S.l0)}² / 10",
+              f"{fmt(k.e2, 2)} mm")
         else:
-            zeilen += [
-                ("K<sub>r</sub> / K<sub>φ</sub>", f"{fmt(k.Kr, 3)} / {fmt(k.Kphi, 3)}"),
-                ("1/r<sub>0</sub> = 2·ε<sub>yd</sub>/(d − d′), Gl. O.19", f"{fmt(k.inv_r0 * 1000, 6)} 1/m"),
-                ("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr * k.Kphi * k.inv_r0 * 1000, 6)} 1/m"),
-                ("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/10", f"{fmt(k.e2 / 10, 3)} cm"),
-            ]
-    zeilen += [
-        ("Kritischer Schnitt x", f"{fmt(k.xi_krit * S.l0 / 1000)} m"),
-        ("e<sub>tot</sub> = e<sub>0,krit</sub> + e<sub>2,krit</sub>", f"{fmt(k.e0_krit / 10, 2)} + {fmt(k.e2_krit / 10, 2)} = {fmt(k.e_tot / 10, 2)} cm"),
-        ("M<sub>Ed,z</sub> = max [M<sub>0Ed</sub> + M<sub>2</sub>]", f"{fmt(E.Med_Ned / 1e6, 3)} kNm"),
-        ("M<sub>Ed,y</sub> (Gegenrichtung: nur Imperfektion + M<sub>2</sub>)", f"{fmt(My, 3)} kNm"),
-        ("H", "Querschnittswiderstand"),
-        ("M<sub>Rd</sub>(N<sub>Ed</sub>)", Mrd_txt),
-        ("M<sub>Ed</sub>/M<sub>Rd</sub>", ausn_M),
-        ("Zentrische Querschnittstragfähigkeit (ohne Knicken)", f"{fmt(E.N0 / 1000, 1)} kN"),
-        ("H", "Maximale Tragfähigkeit"),
-        ("N<sub>Rd</sub> aus Biegung (M<sub>Ed</sub> = M<sub>Rd</sub>)", f"{fmt(E.N_Rd_biegung / 1000, 2)} kN"),
-        ("N<sub>Rd</sub> aus A<sub>s,min</sub> (N = A<sub>s</sub>·f<sub>yd</sub>/" + ("0,15" if S.ausgabe == "2011" else "0,1") + ")", f"{fmt(E.N_Rd_asmin / 1000, 2)} kN"),
-        ("<b>N<sub>Rd,max</sub></b> = Minimum, maßgebend: " + E.massgebend,
-         f'<b style="color:#28a745;font-size:1.15em;">{fmt(E.N_Rd / 1000, 2)} kN</b>'),
-        ("Ausnutzung N<sub>Ed</sub>/N<sub>Rd,max</sub>", f"<b>{fmt(ausn_N * 100, 2)} %</b>"),
-        ("H", "Bewehrung"),
-        (("A<sub>s,min</sub> = 0,15·N<sub>Ed</sub>/f<sub>yd</sub> (NA 9.5.2)" if S.ausgabe == "2011" else "A<sub>s,min</sub> = max(0,1·N<sub>Ed</sub>/f<sub>yd</sub>; 0,002·A<sub>c</sub>) (EC2:2025, Tab. 12.3)"), f"{fmt(E.As_min / 100, 3)} cm²"),
-        ("A<sub>s,max</sub> = 0,04·A<sub>c</sub>", f"{fmt(E.As_max / 100, 2)} cm²"),
-        ("Bewehrungsgrad ρ", f"{fmt(rho, 3)} %"),
-        ("A<sub>s,erf</sub> aus Biegung (für N<sub>Ed</sub>)",
-         ("&gt; A<sub>s,max</sub> (nicht erreichbar)" if E.As_erf is None else f"{fmt(E.As_erf / 100, 3)} cm²")),
-        ("A<sub>s1</sub> je Ecke = max(A<sub>s,erf</sub>; A<sub>s,min</sub>)/4", as1_txt),
-        ("Bügel", f"Ø{fmt(E.d_bue, 0)} (min. Ø{fmt(d_bue_min, 1)}), s ≤ {fmt(s_max, 0)} mm (EC2 9.5.3)"),
-    ]
+            R("d − d′ = h − 2·d<sub>1</sub>", f"{kz(S.h)} − 2 · {fmt(S.d1, 1)}", f"{fmt(dd, 1)} mm")
+            R("1/r<sub>0</sub> = 2·ε<sub>yd</sub>/(d − d′)  (Gl. O.19)", f"2 · {fmt(eps_yd, 6)} / {fmt(dd, 1)}",
+              sci(k.inv_r0) + " mm<sup>−1</sup>")
+            R("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr, 4)} · {fmt(k.Kphi, 3)} · {sci(k.inv_r0)}",
+              sci(k.inv_r) + " mm<sup>−1</sup>")
+            R("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/c", f"{sci(k.inv_r)} · {gz(S.l0)}² / 10", f"{fmt(k.e2, 2)} mm")
+
+    H("Bemessungsmoment")
+    I("Kritischer Schnitt x (größtes M<sub>Ed</sub>)", f"{fmt(k.xi_krit * S.l0 / 1000)} m")
+    R("e<sub>tot</sub> = e<sub>0,krit</sub> + e<sub>2,krit</sub>", f"{fmt(k.e0_krit, 2)} + {fmt(k.e2_krit, 2)}", f"{fmt(k.e_tot, 2)} mm")
+    m0, m2 = N_Ed * k.e0_krit / 1e6, N_Ed * k.e2_krit / 1e6
+    R("M<sub>0Ed</sub> = N<sub>Ed</sub>·e<sub>0,krit</sub>", f"{fmt(N_Ed / 1000, 2)} · {fmt(k.e0_krit / 1000, 5)}", f"{fmt(m0, 3)} kNm")
+    R("M<sub>2</sub> = N<sub>Ed</sub>·e<sub>2,krit</sub>", f"{fmt(N_Ed / 1000, 2)} · {fmt(k.e2_krit / 1000, 5)}", f"{fmt(m2, 3)} kNm")
+    R("M<sub>Ed,z</sub> = M<sub>0Ed</sub> + M<sub>2</sub>", f"{fmt(m0, 3)} + {fmt(m2, 3)}", f"{fmt(E.Med_Ned / 1e6, 3)} kNm")
+    R("M<sub>Ed,y</sub> (Gegenrichtung: nur Imperfektion + M<sub>2</sub>)",
+      f"{fmt(N_Ed / 1000, 2)} · ({fmt(e_y / 1000, 5)} + {fmt(k.e2 / 1000, 5)})", f"{fmt(My, 3)} kNm")
+
+    H("Querschnittswiderstand")
+    I("M<sub>Rd</sub>(N<sub>Ed</sub>) aus der Dehnungsebene (Parabel-Rechteck-Diagramm)", Mrd_txt)
+    if E.Mrd_Ned is None:
+        I("M<sub>Ed</sub>/M<sub>Rd</sub>", ausn_M)
+    else:
+        R("M<sub>Ed</sub>/M<sub>Rd</sub>", f"{fmt(E.Med_Ned / 1e6, 3)} / {fmt(E.Mrd_Ned / 1e6, 3)}", ausn_M)
+    R("N<sub>0</sub> = A<sub>c</sub>·f<sub>cd</sub> + A<sub>s</sub>·σ<sub>s</sub>, σ<sub>s</sub> = min(f<sub>yd</sub>; E<sub>s</sub>·ε<sub>c2</sub>)  (zentrisch, ohne Knicken)",
+      f"({gz(Ac)} · {fmt(fcd, 3)} + {fmt(As, 2)} · {fmt(min(fyd, ES * EPS_C2), 3)}) / 1000", f"{fmt(E.N0 / 1000, 1)} kN")
+
+    H("Maximale Tragfähigkeit")
+    I("N<sub>Rd</sub> aus Biegung (M<sub>Ed</sub>(N) = M<sub>Rd</sub>(N), iterativ, Tabelle unten)", f"{fmt(E.N_Rd_biegung / 1000, 2)} kN")
+    k_as = "0,15" if ist2011 else "0,1"
+    R(f"N<sub>Rd</sub> aus A<sub>s,min</sub>: N = A<sub>s</sub>·f<sub>yd</sub>/{k_as}",
+      f"({fmt(As, 2)} · {fmt(fyd, 3)} / {k_as}) / 1000", f"{fmt(E.N_Rd_asmin / 1000, 2)} kN")
+    R("<b>N<sub>Rd,max</sub></b> = Minimum, maßgebend: " + E.massgebend,
+      f"min({fmt(E.N_Rd_biegung / 1000, 2)}; {fmt(E.N_Rd_asmin / 1000, 2)})",
+      f'<b style="color:#28a745;font-size:1.15em;">{fmt(E.N_Rd / 1000, 2)} kN</b>')
+    R("Ausnutzung N<sub>Ed</sub>/N<sub>Rd,max</sub>", f"{fmt(N_Ed / 1000, 2)} / {fmt(E.N_Rd / 1000, 2)}", f"<b>{fmt(ausn_N * 100, 2)} %</b>")
+
+    H("Bewehrung")
+    if ist2011:
+        R("A<sub>s,min</sub> = 0,15·N<sub>Ed</sub>/f<sub>yd</sub>  (NA 9.5.2)", f"0,15 · {gz(N_Ed)} / {fmt(fyd, 3)}", f"{fmt(E.As_min, 1)} mm²")
+    else:
+        R("A<sub>s,min</sub> = max(0,1·N<sub>Ed</sub>/f<sub>yd</sub>; 0,002·A<sub>c</sub>)  (Tab. 12.3)",
+          f"max(0,1 · {gz(N_Ed)} / {fmt(fyd, 3)}; 0,002 · {gz(Ac)})", f"{fmt(E.As_min, 1)} mm²")
+    R("A<sub>s,max</sub> = 0,04·A<sub>c</sub>", f"0,04 · {gz(Ac)}", f"{fmt(E.As_max, 1)} mm²")
+    R("Bewehrungsgrad ρ = A<sub>s</sub>/A<sub>c</sub>", f"{fmt(As, 2)} / {gz(Ac)}", f"{fmt(rho, 3)} %")
+    I("A<sub>s,erf</sub> aus Biegung (für N<sub>Ed</sub>)",
+      "&gt; A<sub>s,max</sub> (nicht erreichbar)" if E.As_erf is None else f"{fmt(E.As_erf, 1)} mm²")
+    if As_massg is None:
+        I("A<sub>s1</sub> je Ecke", "–")
+    else:
+        R("A<sub>s1</sub> je Ecke = max(A<sub>s,erf</sub>; A<sub>s,min</sub>)/4", f"max({fmt(E.As_erf, 1)}; {fmt(E.As_min, 1)}) / 4",
+          f"{fmt(As_massg / 4, 1)} mm²" + (" (M: Mindestbewehrung maßgebend)" if E.As_min > E.As_erf else ""))
+    I("Bügel", f"Ø{fmt(E.d_bue, 0)} (min. Ø{fmt(d_bue_min, 1)}), s ≤ {fmt(s_max, 0)} mm (EC2 9.5.3)")
+    zeilen = Z
 
     return _karte(f"""
       <h3 style="margin-top:0;">📊 Nennkrümmungsverfahren – Ergebnisse</h3>

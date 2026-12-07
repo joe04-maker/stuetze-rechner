@@ -244,8 +244,9 @@ def _tabelle(node, ctx):
     pad = 8.0                                    # links + rechts je 4 pt
     breite = ctx["breite"]
     gewaehlt = None
-    # Zahlentabellen dürfen die Schrift verkleinern, zweispaltige Listen behalten 8,5 pt und umbrechen den Wert
-    for pt in ((8.5, 8.0, 7.5, 7.0, 6.5, 6.0) if ncol > 2 else (8.5,)):
+    rechenweg = node.attrs.get("class", "") == "rechenweg" and ncol == 3       # Formel | Eingesetzt | Ergebnis
+    # Zahlentabellen dürfen die Schrift verkleinern, Listen behalten ihre Schrift und umbrechen die Zellen
+    for pt in ((8.0,) if rechenweg else ((8.5, 8.0, 7.5, 7.0, 6.5, 6.0) if ncol > 2 else (8.5,))):
         nat, minw = [pad] * ncol, [pad] * ncol
         for reihe in reihen:
             for z in reihe:
@@ -264,7 +265,9 @@ def _tabelle(node, ctx):
         if sum(nat) <= breite:
             break
     pt, nat, minw = gewaehlt
-    if sum(nat) <= breite:
+    if rechenweg:
+        spalten = [0.34 * breite, 0.41 * breite, 0.25 * breite]
+    elif sum(nat) <= breite:
         extra = (breite - sum(nat)) / ncol if ncol > 2 else 0.0           # Zahlentabellen füllen die Breite
         spalten = [w + extra for w in nat]
     elif ncol == 2:                                  # Liste „Name | Wert“: Name bleibt in einer Zeile, Wert bricht um
@@ -279,7 +282,7 @@ def _tabelle(node, ctx):
             spalten = [w * breite / s for w in spalten]
 
     daten = [[""] * ncol for _ in reihen]
-    cmds = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    cmds = [("VALIGN", (0, 0), (-1, -1), "TOP" if rechenweg else "MIDDLE"),
             ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
             ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5)]
     kopfzeilen, noch_kopf = 0, True
