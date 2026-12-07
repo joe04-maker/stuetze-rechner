@@ -75,7 +75,7 @@ def ausgabe_unbewehrt(r):
     Z = []
     Z += [("H", "Eingang"),
           ("Normalkraft N<sub>Ed</sub>", f"{fmt(r['N_Ed'], 1)} kN"),
-          ("Querschnitt b × h / Systemlänge l<sub>0</sub>", f"{fmt(b, 0)} × {fmt(h, 0)} cm / {fmt(r['l0'])} m"),
+          ("Querschnitt b × h / Knicklänge l<sub>0</sub>", f"{fmt(b, 0)} × {fmt(h, 0)} cm / {fmt(r['l0'])} m"),
           ("Beton", f"<b>{fck_klasse(r['fck'])}</b> (f<sub>ck</sub> = {fmt(r['fck'], 0)} N/mm²)"),
           ("Effektive Kriechzahl φ<sub>eff</sub>", kz1(phi))]
     Z += [("H", "Baustoffkennwerte"),
@@ -84,7 +84,7 @@ def ausgabe_unbewehrt(r):
           ("f<sub>cd,pl</sub> = k<sub>c,pl</sub>·f<sub>cd</sub>  (Gl. 14.1)", f"{kz(KC_PL)} · {fmt(fcd, 3)}",
            f"{fmt(fcd_pl, 3)} MN/m²")]
     Z += [("H", "Schlankheit"),
-          ("l<sub>0</sub> = β·l", "Systemlänge", f"{kz(l0cm)} cm"),
+          ("l<sub>0</sub> = β·l", "als Knicklänge eingegeben", f"{kz(l0cm)} cm"),
           ("i = h/√12", f"{kz(h)} / √12", f"{fmt(r['i'], 3)} cm"),
           ("λ = l<sub>0</sub>/i", f"{kz(l0cm)} / {fmt(r['i'], 3)}", fmt(r["lam"], 2)),
           (f"Vergleich mit λ ≤ {fmt(LAM_LIM, 0)} (für Wände, 14.4.5.1 (5))",
