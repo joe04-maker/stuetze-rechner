@@ -101,10 +101,8 @@ def _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1):
 
 
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
-    st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
-                f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
-                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_ef = {phi:g} kommen aus der Seitenleiste. Bewehrung: immer wie dort "
-                f"eingestellt (feste Stabwahl, auch im Automatik-Modus).")
+        st.markdown("Unbewehrt: vereinfachtes Verfahren (14.4.5.2) gegen bewehrt: Nennkrümmungsverfahren (Anhang O.7)")
+    st.caption(f"Gleiche Stützen, bewehrt mit {n_st} Ø{d_l} (feste Stabwahl). Alle anderen Werte stehen in der Seitenleiste.")
     t1, t2, t3 = st.tabs(["Tabelle", "Balkendiagramm", "Verlauf über e0"])
     with t1:
         st.markdown("Eine Zeile je Fall: `b h e0` (cm, cm, cm). e0 = 0 bedeutet zentrisch.")
