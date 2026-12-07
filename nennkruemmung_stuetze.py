@@ -266,6 +266,7 @@ class Kruemmung:
     inv_r: float = 0.0        # [1/mm]
     e2: float = 0.0           # größte Zusatzausmitte (Stützenmitte) [mm]
     xi_krit: float = 1.0      # kritischer Schnitt x/l0 (0 = Fuß, 1 = Kopf)
+    abc: tuple = ()           # (A, B, C) der Grenzschlankheit (nur Ausgabe 2025)
     e0_krit: float = 0.0      # Ausmitte I. Ordnung am kritischen Schnitt [mm]
     e2_krit: float = 0.0      # Zusatzausmitte am kritischen Schnitt [mm]
     e_tot: float = 0.0        # = e0_krit + e2_krit  (maßgebend für M_Ed = N·e_tot)
@@ -285,6 +286,7 @@ def nennkruemmung(S, As, N):
     omega = As * S.fyd / (S.Ac * S.fcd)
     n = max(N / (S.Ac * S.fcd), 1e-6)
     lam = S.lam
+    abc = ()
     if S.ausgabe == "2011":
         lam_lim = 25.0 if n >= 0.41 else 16.0 / math.sqrt(n)     # DIN EN 1992-1-1/NA 5.8.3.1(1)
     else:                                                    # EN 1992-1-1:2023, Gl. (O.12)
@@ -292,6 +294,7 @@ def nennkruemmung(S, As, N):
         B = math.sqrt(1.0 + 2.0 * omega)
         C = 0.7                                              # C = 1,7 − r_m, r_m = 1,0 (konservativ)
         lam_lim = 20.0 * A * B * C / math.sqrt(n)
+        abc = (A, B, C)
 
     e_i = S.l0 / 400.0                                       # = θ_i · l0/2, θ_i = 1/200
     e_min = max(S.h / 30.0, 20.0)
@@ -302,7 +305,7 @@ def nennkruemmung(S, As, N):
         e_fuss = max(e_fuss, e_min)
 
     k = Kruemmung(n=n, omega=omega, lam=lam, lam_lim=lam_lim, theorie2=lam > lam_lim,
-                  e_i=e_i, e_min=e_min, e_kopf=e_kopf, e_fuss=e_fuss)
+                  e_i=e_i, e_min=e_min, e_kopf=e_kopf, e_fuss=e_fuss, abc=abc)
 
     if k.theorie2:
         d = S.h - S.d1                                       # d = h/2 + i_s (2 Lagen)
@@ -619,8 +622,14 @@ def momente_entlang(S, N, k):
 
 def momententabelle(S, N, k):
     kopf = ["x [m]", "M<sub>0Ed</sub> [kNm]", "M<sub>2</sub> [kNm]", "M<sub>Ed</sub> [kNm]"]
-    zeilen = [[fmt(x), fmt(m0), fmt(m2), fmt(med)] for x, m0, m2, med in momente_entlang(S, N, k)]
-    return _html_tabelle(kopf, zeilen, links=())
+    werte = momente_entlang(S, N, k)
+    zeilen = [[fmt(x), fmt(m0), fmt(m2), fmt(med)] for x, m0, m2, med in werte]
+    krit = max(range(len(werte)), key=lambda j: werte[j][3])        # Zeile mit dem größten M_Ed
+    hinweis = ('<div style="font-size:0.88em;color:#555;margin:-6px 0 10px 0;">'
+               '<span style="background:#fff3cd;padding:1px 6px;border:1px solid #e6d28a;">Gelb</span> '
+               '= kritischer Schnitt: Dort ist M<sub>Ed</sub> am größten, er ist maßgebend für den Nachweis '
+               '(M<sub>Ed</sub> ≤ M<sub>Rd</sub>).</div>')
+    return _html_tabelle(kopf, zeilen, links=(), fett_zeile=krit) + hinweis
 
 
 def iterationstabelle(S, As, N_rd):
@@ -692,7 +701,10 @@ def ausgabe(E):
         ("H", "Schlankheit"),
         ("i / λ", f"{fmt(S.i, 2)} mm / {fmt(k.lam, 2)}"),
         ("n = N<sub>Ed</sub>/(A<sub>c</sub>·f<sub>cd</sub>)", fmt(k.n, 4)),
-        ("λ<sub>lim</sub> (" + ("NA 5.8.3.1" if S.ausgabe == "2011" else "EN 1992-1-1:2023, Gl. O.12") + ")", fmt(k.lam_lim, 2) + (" → Theorie II. Ordnung nötig" if k.theorie2 else " → Theorie I. Ordnung genügt")),
+        *([("λ<sub>lim</sub> (NA 5.8.3.1)", fmt(k.lam_lim, 2) + (" → Theorie II. Ordnung nötig" if k.theorie2 else " → Theorie I. Ordnung genügt"))]
+          if S.ausgabe == "2011" else
+          [("λ<sub>lim</sub> = 20·A·B·C/√n (DIN EN 1992-1-1:2025-09, Gl. O.12)", fmt(k.lam_lim, 2) + (" → Theorie II. Ordnung nötig" if k.theorie2 else " → Theorie I. Ordnung genügt")),
+           ("A = 1/(1+0,2·φ<sub>ef</sub>) / B = √(1+2ω) / C = 1,7 − r<sub>m</sub>", f"{fmt(k.abc[0], 3)} / {fmt(k.abc[1], 3)} / {fmt(k.abc[2], 2)} (r<sub>m</sub> = 1,0 angesetzt)")]),
         ("H", "Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = 10)"),
         ("e<sub>i</sub> = l<sub>0</sub>/400", f"{fmt(k.e_i / 10, 2)} cm"),
     ]
