@@ -78,6 +78,28 @@ def linie(b, h, l0, fck, phi, c, bue, d_l, n_st, e_max, schritte, d1=0.0):
     ).properties(height=380)
 
 
+def _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1):
+    """PDF mit Tabelle und Balkendiagramm (braucht pdf_export/reportlab; fehlt es, bleibt der Knopf weg)."""
+    try:
+        import pdf_export
+    except Exception as ex:
+        st.info(f"PDF-Ausgabe nicht verfügbar ({type(ex).__name__}: {ex}). In requirements.txt muss reportlab stehen.")
+        return
+    try:
+        notiz = (f"Gleiche Stützen, unbewehrt (EC2:2025-09, 14.4.5.2) gegen bewehrt ({n_st} Ø{d_l}, "
+                 f"Nennkrümmungsverfahren). Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
+                 f"c<sub>nom</sub> = {nk.fmt(c, 0)} mm · Bügel Ø{bue} · "
+                 f"d<sub>1</sub> = {(nk.fmt(d1, 0) + ' mm') if d1 else 'automatisch'} · φ<sub>eff</sub> = {nk.fmt(phi, 2)}")
+        pdf = pdf_export.pdf_bericht("Vergleich bewehrte ↔ unbewehrte Stütze",
+                                     "Maximale Tragfähigkeit nebeneinander",
+                                     [pdf_export.vergleich_html(df), pdf_export.balken_png(df)], [notiz],
+                                     querformat=True)
+        st.download_button("📄 Als PDF speichern", pdf, file_name="vergleich_bewehrt_unbewehrt.pdf",
+                           mime="application/pdf", key="vg_pdf", on_click="ignore")
+    except Exception as ex:
+        st.warning(f"PDF nicht möglich: {type(ex).__name__}: {ex}")
+
+
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
     st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
                 f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
@@ -116,6 +138,7 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
                 hide_index=True, width="stretch")
             st.download_button("Tabelle als CSV ⬇️", df.to_csv(index=False, sep=";", decimal=","),
                                "vergleich_bewehrt_unbewehrt.csv", "text/csv")
+            _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1)
     with t2:
         df = st.session_state.get("vg_df")
         if df is None:

@@ -94,6 +94,11 @@ def fig_nm(E, kurve=None):
         return fig
 
 
+def png_nm(E, kurve=None):
+    """N–M-Diagramm als PNG (bytes), z. B. für das PDF."""
+    return _png(fig_nm(E, kurve))
+
+
 # =============================================================================
 # Streamlit-Anzeige
 # =============================================================================

@@ -9,6 +9,11 @@ try:
 except Exception as _ex:
     abb = None
     _ABB_FEHLER = f"{type(_ex).__name__}: {_ex}"
+try:
+    import pdf_export                  # PDF-Ausdruck (braucht reportlab); fehlt es, läuft das Programm trotzdem
+except Exception as _ex:
+    pdf_export = None
+    _PDF_FEHLER = f"{type(_ex).__name__}: {_ex}"
 
 st.set_page_config(page_title="Tragfähigkeit von Betonstützen", page_icon="🏗️", layout="wide")
 st.title("🏗️ Tragfähigkeit von Betonstützen")
@@ -17,6 +22,11 @@ st.caption("Bewehrte und unbewehrte Rechteckstütze · Nennkrümmungsverfahren n
 
 def html(text):
     st.markdown(text, unsafe_allow_html=True)
+
+
+def _esc(text):
+    """Text für HTML maskieren (Eingabezeilen im PDF-Kopf)."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def eigenlast(b_cm, h_cm, l_m):
@@ -45,6 +55,38 @@ def zeilen_ned(text, l_m):
 
 
 GAMMA_Q, GAMMA_G, GAMMA_BETON = 1.5, 1.35, 25.0
+
+UNTERTITEL = "Nennkrümmungsverfahren nach DIN EN 1992-1-1 mit Nationalem Anhang Deutschland"
+
+
+def pdf_knopf(erzeuge, dateiname, key):
+    """Download-Knopf „Als PDF speichern“. erzeuge() liefert das PDF (bytes). Ein Fehler stört die Berechnung nicht."""
+    if pdf_export is None:
+        st.info(f"PDF-Ausgabe nicht verfügbar ({_PDF_FEHLER}). In requirements.txt muss reportlab stehen.")
+        return
+    try:
+        st.download_button("📄 Als PDF speichern", erzeuge(), file_name=dateiname, mime="application/pdf",
+                           key=key, on_click="ignore")          # „ignore“: kein Neuladen, das Ergebnis bleibt stehen
+    except Exception as ex:
+        st.warning(f"PDF nicht möglich: {type(ex).__name__}: {ex}")
+
+
+def last_text(nk_kn, b_cm, h_cm):
+    """Zeile zur Last für das PDF (HTML)."""
+    s = (f"Last: N<sub>k</sub> = {nk.fmt(nk_kn, 2)} kN → N<sub>Ed</sub> = 1,5 · N<sub>k</sub>")
+    if mit_g:
+        s += f" + 1,35 · G<sub>k</sub> (G<sub>k</sub> = {nk.fmt(eigenlast(b_cm, h_cm, l0), 2)} kN)"
+    return s + f" = {nk.fmt(ned(nk_kn, b_cm, h_cm, l0), 2)} kN"
+
+
+def pdf_notizen(bewehrt, extra=()):
+    """Randbedingungen aus der Seitenleiste für den Kopf des PDF (HTML-Zeilen)."""
+    z = [f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
+         f"Kriechzahl φ<sub>eff</sub> = {nk.fmt(phi, 2)}"]
+    if bewehrt:
+        bew = f"{int(n)} Ø{int(dl)} vorgegeben" if modus == "fix" else "automatisch gewählt (kleinste ausreichende)"
+        z.append(f"Bewehrung: {bew} · Bügel Ø{int(bue)} · Nennbetondeckung c<sub>nom</sub> = {nk.fmt(c, 0)} mm")
+    return z + list(extra)
 
 
 def basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck=None):
@@ -123,7 +165,12 @@ with top_bew:
                 st.caption(f"N_Ed = 1,5 · {N:g}" + (f" + 1,35 · {G:.2f} (G_k = {b:g}·{h:g}·{l0:g}·25)" if mit_g else "")
                            + f" = {ned(N, b, h, l0):.2f} kN")
                 E = nk.berechne(b, h, N_Ed_kN=ned(N, b, h, l0), **kw)
-                html(nk.ausgabe(E))
+                ausg = nk.ausgabe(E)
+                pdf_knopf(lambda: pdf_export.pdf_bericht(
+                    "Bewehrte Stütze", UNTERTITEL,
+                    [ausg] + ([abb.png_nm(E)] if abb is not None else []),
+                    pdf_notizen(True, [last_text(N, b, h)])), f"bewehrte_stuetze_{b:g}x{h:g}.pdf", "pdf_bew")
+                html(ausg)
                 if abb is not None:
                     abb.zeige_bewehrt(st, E)
                 else:
@@ -140,13 +187,26 @@ with top_bew:
         text = st.text_area("Varianten", "20 20 430,2\n20 20 352,2 25 2\n25 25 649\n25 25 528,6 25 2,5",
                             height=140)
         if st.button("Varianten rechnen 📋"):
-            html(nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck)))
+            v_html = nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
+            pdf_knopf(lambda: pdf_export.pdf_bericht(
+                "Varianten – bewehrte Stützen", UNTERTITEL, [v_html],
+                pdf_notizen(True, ["Eingabe (b h N<sub>k</sub> [f<sub>ck</sub> [e<sub>0</sub>]]): "
+                                   + _esc("; ".join(z.strip() for z in text.splitlines() if z.strip()))]),
+                querformat=True), "varianten_bewehrt.pdf", "pdf_bew_var")
+            html(v_html)
 
     with tab3:
         st.markdown("Rechnet die sechs mb-BauStatik-Positionen (4 Ø12, N_Ed aus mb) mit den Formeln von 2011 und φ_eff = 0 nach (wie mb), unabhängig vom Wert in der Seitenleiste.")
+        mb_neu = nk.mb_vergleich_html(l0_m=l0, fck=fck, c_nom_mm=c, d_bue_mm=float(bue), phi_ef=0.0)
         if st.button("Vergleich mit mb-Ausdruck 📊"):
             html(nk.mb_vergleich_as_html())
-        html(nk.mb_vergleich_html(l0_m=l0, fck=fck, c_nom_mm=c, d_bue_mm=float(bue), phi_ef=0.0))
+        html(mb_neu)
+        pdf_knopf(lambda: pdf_export.pdf_bericht(
+            "Vergleich mit dem mb-Ausdruck", "mb BauStatik S401.de ↔ dieses Programm",
+            [nk.mb_vergleich_as_html(), mb_neu],
+            [f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
+             f"c<sub>nom</sub> = {nk.fmt(c, 0)} mm · Bügel Ø{int(bue)} · φ<sub>eff</sub> = 0 (wie mb)"],
+            querformat=True), "vergleich_mb.pdf", "pdf_mb")
 
 
 with top_unb:
@@ -164,7 +224,12 @@ with top_unb:
         st.caption(f"Aus der Seitenleiste: l₀ = {nk.fmt(l0, 2)} m, Beton {ub.fck_klasse(fck)}, φ_eff = {nk.fmt(phi, 2)}")
         if st.button("Berechnen 🚀", type="primary", key="ub_run"):
             try:
-                html(ub.ausgabe_unbewehrt(ub.rechne_unbewehrt(ub_b, ub_h, l0, fck, ub_e0, ned(ub_N, ub_b, ub_h, l0), phi_ef=phi)))
+                ub_ausg = ub.ausgabe_unbewehrt(ub.rechne_unbewehrt(ub_b, ub_h, l0, fck, ub_e0, ned(ub_N, ub_b, ub_h, l0), phi_ef=phi))
+                pdf_knopf(lambda: pdf_export.pdf_bericht(
+                    "Unbewehrte Stütze", "DIN EN 1992-1-1:2025-09, Abschnitt 14.4.5.2", [ub_ausg],
+                    pdf_notizen(False, [last_text(ub_N, ub_b, ub_h)])),
+                    f"unbewehrte_stuetze_{ub_b:g}x{ub_h:g}.pdf", "pdf_unb")
+                html(ub_ausg)
             except Exception as ex:
                 html(nk._box("rot", f"❌ Eingabefehler: {ex}"))
     with u2:
@@ -172,7 +237,13 @@ with top_unb:
                     "Ohne e0 wird zentrisch gerechnet, ohne fck gilt der Wert in der Seitenleiste.")
         ub_text = st.text_area("Varianten", "20 20 100\n25 25 167 25 2,5\n30 30 267", height=120, key="ub_var")
         if st.button("Varianten rechnen 📋", key="ub_var_btn"):
-            html(ub.varianten_unbewehrt(zeilen_ned(ub_text, l0), l0, fck, phi_ef=phi))
+            ub_v_html = ub.varianten_unbewehrt(zeilen_ned(ub_text, l0), l0, fck, phi_ef=phi)
+            pdf_knopf(lambda: pdf_export.pdf_bericht(
+                "Varianten – unbewehrte Stützen", "DIN EN 1992-1-1:2025-09, Abschnitt 14.4.5.2", [ub_v_html],
+                pdf_notizen(False, ["Eingabe (b h N<sub>k</sub> [f<sub>ck</sub> [e<sub>0</sub>]]): "
+                                    + _esc("; ".join(z.strip() for z in ub_text.splitlines() if z.strip()))]),
+                querformat=True), "varianten_unbewehrt.pdf", "pdf_unb_var")
+            html(ub_v_html)
 
 with top_vg:
     vergleich.seite(l0, fck, phi, c, bue, int(dl), int(n), d1)
