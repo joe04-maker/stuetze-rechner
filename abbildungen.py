@@ -239,9 +239,10 @@ def _daten_bew(E):
 
 
 def _daten_unb(r):
+    # Abschnitt 14.4.5.2: e_tot = e0 + e_i wird über die ganze Stützenhöhe konstant angesetzt (Theorie II. Ordnung steckt in Φ)
     e_i = r["l0"] * 1000.0 / 400.0
     return dict(b=r["b"] * 10.0, h=r["h"] * 10.0, l0=r["l0"] * 1000.0, N=r["N_Ed"], e0=r["e0"] * 10.0, e_i=e_i,
-                e_fuss=e_i, e_kopf=r["e0"] * 10.0 + e_i, e2=0.0, xi=1.0, stab=None,
+                e_fuss=r["e0"] * 10.0 + e_i, e_kopf=r["e0"] * 10.0 + e_i, e2=0.0, xi=1.0, stab=None,
                 hinweis="Theorie II. Ordnung: im Beiwert $\\Phi$ erfasst")
 
 
