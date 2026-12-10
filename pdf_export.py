@@ -294,6 +294,7 @@ def _tabelle(node, ctx):
         if len(reihe) == 1 and reihe[0]["span"] == ncol and "border-bottom" in reihe[0]["st"] and ncol > 1 \
                 and not reihe[0]["th"]:
             cmds.append(("TOPPADDING", (0, r), (-1, r), 9))             # Zwischenüberschrift in Listen
+            cmds.append(("NOSPLIT", (0, r), (-1, min(r + 2, len(reihen) - 1))))   # Überschrift nie allein am Seitenende
         for z in reihe:
             st = z["st"]
             color = _farbe(st.get("color", "")) or TINTE
