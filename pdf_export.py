@@ -499,27 +499,64 @@ def vergleich_html(df):
             + _html_tabelle(kopf, zeilen, links=(0, 7)))
 
 
-def balken_png(df):
-    """Balkendiagramm N_Rd,max unbewehrt / bewehrt je Fall (matplotlib)."""
+def _fall_text(fall):
+    """'25×25, e0 = 2.5 cm' -> '25 × 25 cm\\n$e_0$ = 2,5 cm' (zwei Zeilen, Dezimalkomma, e0 tiefgestellt)."""
+    m = re.match(r"\s*([\d.,]+)×([\d.,]+),\s*(.*)", str(fall))
+    if not m:
+        return str(fall)
+    b, h, rest = m.groups()
+    mz = re.search(r"e0\s*=\s*([\d.,]+)", rest)
+    if mz:
+        rest = f"$e_0$ = {float(mz.group(1).replace(',', '.')):.1f}".replace(".", ",") + " cm"
+    return f"{b} × {h} cm\n{rest}"
+
+
+def balken_fig(df):
+    """Balkendiagramm N_Rd unbewehrt / bewehrt je Fall für die Arbeit (A4, Textbreite 16 cm, Schrift 10 pt)."""
     import matplotlib.pyplot as plt
     import numpy as np
-    faelle = list(df["Fall"])
+    from matplotlib.ticker import FuncFormatter
+    faelle = [_fall_text(f) for f in df["Fall"]]
     x = np.arange(len(faelle))
     w = 0.38
-    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 9, "axes.spines.top": False,
-                         "axes.spines.right": False, "axes.edgecolor": GRAU}):
-        fig, ax = plt.subplots(figsize=(7.4, 3.9))
-        b1 = ax.bar(x - w / 2, df["N_Rd unbewehrt [kN]"], w, color=FARBE_UNB, label="unbewehrt")
-        b2 = ax.bar(x + w / 2, df["N_Rd bewehrt [kN]"], w, color=FARBE_BEW, label="bewehrt")
+    rc = {"font.family": "STIXGeneral", "mathtext.fontset": "stix", "font.size": 10,
+          "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": TINTE,
+          "xtick.color": TINTE, "ytick.color": TINTE, "axes.labelcolor": TINTE, "text.color": TINTE}
+    with plt.rc_context(rc):
+        fig, ax = plt.subplots(figsize=(6.3, 4.0))                    # 16 × 10 cm: Schrift im PDF wie im Text
+        unb, bew = df["N_Rd unbewehrt [kN]"], df["N_Rd bewehrt [kN]"]
+        b1 = ax.bar(x - w / 2, unb, w, color=FARBE_UNB, label="unbewehrt")
+        b2 = ax.bar(x + w / 2, bew, w, color=FARBE_BEW, label="bewehrt")
         for balken in (b1, b2):
-            ax.bar_label(balken, labels=[f"{v.get_height():.0f}" for v in balken], fontsize=8, padding=2)
+            ax.bar_label(balken, labels=[f"{v.get_height():.0f}" for v in balken], fontsize=8.5, padding=2)
         ax.set_xticks(x)
-        ax.set_xticklabels(faelle, rotation=25, ha="right")
-        ax.set_ylabel("$N_{Rd,max}$ in kN")
-        ax.legend(frameon=False, loc="upper left")
+        ax.set_xticklabels(faelle, fontsize=9)
+        ax.tick_params(axis="x", length=0)
+        ax.set_ylabel("Tragfähigkeit $N_{Rd}$ in kN")
+        ax.set_ylim(0, max(bew.max(), unb.max()) * 1.12)
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: f"{v:.0f}"))   # 1400 statt 1,400
+        ax.legend(frameon=False, loc="upper left", ncol=2)
         ax.grid(True, axis="y", color="#dddddd", lw=0.6)
         ax.set_axisbelow(True)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", facecolor="white")
-        plt.close(fig)
+        fig.tight_layout()
+    return fig
+
+
+def balken_png(df, dpi=300):
+    """Balkendiagramm als PNG (bytes)."""
+    import matplotlib.pyplot as plt
+    fig = balken_fig(df)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def balken_pdf(df):
+    """Balkendiagramm als PDF (bytes), Vektorgrafik für LaTeX (\\includegraphics)."""
+    import matplotlib.pyplot as plt
+    fig = balken_fig(df)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="pdf", bbox_inches="tight", facecolor="white")
+    plt.close(fig)
     return buf.getvalue()

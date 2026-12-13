@@ -100,9 +100,31 @@ def _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1):
         st.warning(f"PDF nicht möglich: {type(ex).__name__}: {ex}")
 
 
+def _abbildung_arbeit(df):
+    """Balkendiagramm im Format für die Bachelorarbeit (16 × 10 cm, deutsches Zahlenformat) zum Herunterladen."""
+    try:
+        import pdf_export
+    except Exception as ex:
+        st.info(f"Abbildung für die Arbeit nicht verfügbar ({type(ex).__name__}: {ex}).")
+        return
+    st.markdown("**Abbildung für die Arbeit** (16 × 10 cm, Schrift 10 pt, Dezimalkomma)")
+    try:
+        png = pdf_export.balken_png(df)
+        st.image(png, width=640)
+        k1, k2 = st.columns(2)
+        k1.download_button("📄 Als PDF (für LaTeX)", pdf_export.balken_pdf(df), file_name="vergleich_balken.pdf",
+                           mime="application/pdf", key="vg_abb_pdf", on_click="ignore")
+        k2.download_button("🖼️ Als PNG (300 dpi)", png, file_name="vergleich_balken.png",
+                           mime="image/png", key="vg_abb_png", on_click="ignore")
+    except Exception as ex:
+        st.warning(f"Abbildung nicht möglich: {type(ex).__name__}: {ex}")
+
+
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
-    st.markdown("Unbewehrt: vereinfachtes Verfahren (14.4.5.2) gegen bewehrt: Nennkrümmungsverfahren (Anhang O.7)")
-    st.caption(f"Gleiche Stützen, bewehrt mit {n_st} Ø{d_l} (feste Stabwahl). Alle anderen Werte stehen in der Seitenleiste.")
+    st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
+                f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
+                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_ef = {phi:g} kommen aus der Seitenleiste. Bewehrung: immer wie dort "
+                f"eingestellt (feste Stabwahl, auch im Automatik-Modus).")
     t1, t2, t3 = st.tabs(["Tabelle", "Balkendiagramm", "Verlauf über e0"])
     with t1:
         st.markdown("Eine Zeile je Fall: `b h e0` (cm, cm, cm). e0 = 0 bedeutet zentrisch.")
@@ -144,6 +166,7 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
         else:
             st.altair_chart(balken(df), width="stretch")
             st.caption("Als Bild speichern: Menü ⋮ oben rechts im Diagramm → „Save as PNG“.")
+            _abbildung_arbeit(df)
     with t3:
         a1, a2, a3, a4 = st.columns(4)
         b = a1.number_input("Breite b (cm)", 10.0, 200.0, 30.0, 5.0, key="vg_b")
