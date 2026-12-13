@@ -107,10 +107,10 @@ def _abbildung_arbeit(df):
     except Exception as ex:
         st.info(f"Abbildung für die Arbeit nicht verfügbar ({type(ex).__name__}: {ex}).")
         return
-    st.markdown("**Abbildung für die Arbeit** (16 × 10 cm, Schrift 10 pt, Dezimalkomma)")
     try:
         png = pdf_export.balken_png(df)
-        st.image(png, width=640)
+        st.image(png, width=900)
+        st.caption("Format für die Arbeit: 16 × 10 cm, Schrift 10 pt, Dezimalkomma.")
         k1, k2 = st.columns(2)
         k1.download_button("📄 Als PDF (für LaTeX)", pdf_export.balken_pdf(df), file_name="vergleich_balken.pdf",
                            mime="application/pdf", key="vg_abb_pdf", on_click="ignore")
@@ -164,8 +164,6 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
         if df is None:
             st.info("Zuerst im Tab **Tabelle** auf „Vergleich berechnen“ klicken.")
         else:
-            st.altair_chart(balken(df), width="stretch")
-            st.caption("Als Bild speichern: Menü ⋮ oben rechts im Diagramm → „Save as PNG“.")
             _abbildung_arbeit(df)
     with t3:
         a1, a2, a3, a4 = st.columns(4)
