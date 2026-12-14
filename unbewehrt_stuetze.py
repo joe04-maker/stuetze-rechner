@@ -20,7 +20,7 @@ def fck_klasse(fck):
 
 def rechne_unbewehrt(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef=0.0):
     """Unbewehrte Stütze nach DIN EN 1992-1-1:2025-09, 14.2 und 14.4.5.2 (Gl. 14.1, 14.10, 14.11, 14.12):
-    e_tot = e0 + l0/400, f_cd,pl = 0,8·(0,85·f_ck/1,5), Φ nach Gl. (14.11) mit φ_eff."""
+    e_tot = e0 + l0/400, f_cd,pl = 0,8·(0,85·f_ck/1,5), Φ nach Gl. (14.11) mit φ_eff,b."""
     if min(b_cm, h_cm, l0_m) <= 0:
         raise ValueError("b, h und l0 müssen größer als 0 sein.")
     if N_Ed_kN <= 0:
@@ -77,14 +77,14 @@ def ausgabe_unbewehrt(r):
           ("Normalkraft N<sub>Ed</sub>", f"{fmt(r['N_Ed'], 1)} kN"),
           ("Querschnitt b × h / Knicklänge l<sub>0</sub>", f"{fmt(b, 0)} × {fmt(h, 0)} cm / {fmt(r['l0'])} m"),
           ("Beton", f"<b>{fck_klasse(r['fck'])}</b> (f<sub>ck</sub> = {fmt(r['fck'], 0)} N/mm²)"),
-          ("Effektive Kriechzahl φ<sub>eff</sub>", kz1(phi))]
+          ("Effektive Kriechzahl φ<sub>eff,b</sub>", kz1(phi))]
     Z += [("H", "Baustoffkennwerte"),
           ("f<sub>cd</sub> = α<sub>cc</sub>·f<sub>ck</sub>/γ<sub>C</sub>", f"{kz(ALPHA_CC)} · {kz(r['fck'])} / {kz(GAMMA_C)}",
            f"{fmt(fcd, 3)} MN/m²"),
           ("f<sub>cd,pl</sub> = k<sub>c,pl</sub>·f<sub>cd</sub>  (Gl. 14.1)", f"{kz(KC_PL)} · {fmt(fcd, 3)}",
            f"{fmt(fcd_pl, 3)} MN/m²")]
     Z += [("H", "Schlankheit"),
-          ("l<sub>0</sub> = β·l", "Knicklänge", f"{kz(l0cm)} cm"),
+          ("l<sub>0</sub> = β·l", "als Knicklänge eingegeben", f"{kz(l0cm)} cm"),
           ("i = h/√12", f"{kz(h)} / √12", f"{fmt(r['i'], 3)} cm"),
           ("λ = l<sub>0</sub>/i", f"{kz(l0cm)} / {fmt(r['i'], 3)}", fmt(r["lam"], 2))]
     Z += [("H", "Gesamtausmitte"),
@@ -96,7 +96,7 @@ def ausgabe_unbewehrt(r):
     nen = (f"1 + {kz(round(lh, 4))}² · (0,9 + 6 · {fmt(x, 5)}) · (0,8 + {kz1(phi)})/1000 · ({fmt(fcd_pl, 3)}/20)<sup>0,6</sup>")
     Z += [("H", "Abminderungsbeiwert Φ  (Gl. 14.11)"),
           ("Zähler = 1 − (2,1 + 0,02·l<sub>0</sub>/h)·e<sub>tot</sub>/h", zae, fmt(r["zaehler"], 4)),
-          ("Nenner = 1 + (l<sub>0</sub>/h)²·(0,9 + 6·e<sub>tot</sub>/h)·(0,8 + φ<sub>eff</sub>)/1000·(f<sub>cd,pl</sub>/20)<sup>0,6</sup>",
+          ("Nenner = 1 + (l<sub>0</sub>/h)²·(0,9 + 6·e<sub>tot</sub>/h)·(0,8 + φ<sub>eff,b</sub>)/1000·(f<sub>cd,pl</sub>/20)<sup>0,6</sup>",
            nen, fmt(r["nenner"], 4)),
           ("Φ = Zähler/Nenner", f"{fmt(r['zaehler'], 4)} / {fmt(r['nenner'], 4)}",
            f"<b>{fmt(r['theta'], 3)}</b>" + ("" if r["theta_roh"] >= 0 else " (negativ → 0)"))]

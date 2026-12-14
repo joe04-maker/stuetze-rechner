@@ -84,7 +84,7 @@ def last_text(nk_kn, b_cm, h_cm):
 def pdf_notizen(bewehrt, extra=()):
     """Randbedingungen aus der Seitenleiste für den Kopf des PDF (HTML-Zeilen)."""
     z = [f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
-         f"Kriechzahl φ<sub>eff</sub> = {nk.fmt(phi, 2)}"]
+         f"Kriechzahl φ<sub>eff,b</sub> = {nk.fmt(phi, 2)}"]
     if bewehrt:
         bew = f"{int(n)} Ø{int(dl)} vorgegeben" if modus == "fix" else "automatisch gewählt (kleinste ausreichende)"
         z.append(f"Bewehrung: {bew} · Bügel Ø{int(bue)} · Nennbetondeckung c<sub>nom</sub> = {nk.fmt(c, 0)} mm")
@@ -165,7 +165,7 @@ with st.sidebar:
     st.caption("Gelten für die bewehrte und die unbewehrte Stütze und für den Vergleich.")
     l0 = st.number_input("Knicklänge l0 (m)", 0.1, 20.0, 2.90, 0.05, format="%.2f")
     fck = st.selectbox("f_ck (N/mm²)", nk.FCK_OPTIONEN, index=nk.FCK_OPTIONEN.index(25))
-    phi = st.number_input("Kriechzahl φ_eff (-)", 0.0, 5.0, 2.0, 0.1)
+    phi = st.number_input("Kriechzahl φ_eff,b (-)", 0.0, 5.0, 2.0, 0.1)
     st.header("Nur bewehrte Stütze")
     modus_txt = st.radio("Bewehrung", ["Vorgeben (Standard: 4 Ø12, je Ecke 1 Stab)",
                                        "Automatisch wählen (kleinste ausreichende)"])
@@ -266,7 +266,7 @@ with top_bew:
             html(v_html)
 
     with tab3:
-        st.caption("Die sechs mb-BauStatik-Positionen (4 Ø12, N_Ed aus mb), nachgerechnet mit den Formeln von 2011 und φ_eff = 0.")
+        st.caption("Die sechs mb-BauStatik-Positionen (4 Ø12, N_Ed aus mb), nachgerechnet mit den Formeln von 2011 und φ_eff,b = 0.")
         mb_neu = nk.mb_vergleich_html(l0_m=l0, fck=fck, c_nom_mm=c, d_bue_mm=float(bue), phi_ef=0.0)
         if st.button("Vergleich mit mb-Ausdruck 📊"):
             html(nk.mb_vergleich_as_html())
@@ -275,7 +275,7 @@ with top_bew:
             "Vergleich mit dem mb-Ausdruck", "mb BauStatik S401.de ↔ dieses Programm",
             [nk.mb_vergleich_as_html(), mb_neu],
             [f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
-             f"c<sub>nom</sub> = {nk.fmt(c, 0)} mm · Bügel Ø{int(bue)} · φ<sub>eff</sub> = 0 (wie mb)"],
+             f"c<sub>nom</sub> = {nk.fmt(c, 0)} mm · Bügel Ø{int(bue)} · φ<sub>eff,b</sub> = 0 (wie mb)"],
             querformat=True), "vergleich_mb.pdf", "pdf_mb")
 
 
@@ -288,7 +288,7 @@ with top_unb:
         ub_h = a2.number_input("Höhe h (cm)", 10.0, 200.0, 30.0, 5.0, key="ub_h")
         ub_e0 = a5.number_input("Ausmitte e0 (cm)", 0.0, 100.0, 0.0, 0.5, key="ub_e0")
         ub_N = a6.number_input("Charakt. Normalkraft N_k (kN)", 1.0, 100000.0, 200.0, 10.0, key="ub_N")
-        st.caption(f"Aus der Seitenleiste: l₀ = {nk.fmt(l0, 2)} m, Beton {ub.fck_klasse(fck)}, φ_eff = {nk.fmt(phi, 2)}")
+        st.caption(f"Aus der Seitenleiste: l₀ = {nk.fmt(l0, 2)} m, Beton {ub.fck_klasse(fck)}, φ_eff,b = {nk.fmt(phi, 2)}")
         if st.button("Berechnen 🚀", type="primary", key="ub_run"):
             try:
                 ub_r = ub.rechne_unbewehrt(ub_b, ub_h, l0, fck, ub_e0, ned(ub_N, ub_b, ub_h, l0), phi_ef=phi)

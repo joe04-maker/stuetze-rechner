@@ -165,7 +165,7 @@ class Stuetze:
             raise ValueError("f_ck muss zwischen 12 und 50 N/mm² liegen "
                              "(Parabel-Rechteck-Diagramm gilt bis C50/60).")
         if self.e0 < 0 or self.phi_ef < 0:
-            raise ValueError("e0 und φ_ef dürfen nicht negativ sein.")
+            raise ValueError("e0 und φ_eff,b dürfen nicht negativ sein.")
         if not (0 < self.d1 < self.h / 2):
             raise ValueError(f"Achsabstand d1 = {self.d1:.1f} mm passt nicht zur Höhe "
                              f"h = {self.h:.0f} mm (0 < d1 < h/2).")
@@ -765,7 +765,7 @@ def ausgabe(E):
           "25" if k.n >= 0.41 else f"16 / √{fmt(k.n, 4)}", fmt(k.lam_lim, 2))
     else:
         A_, B_, C_ = k.abc
-        R("A = 1/(1+0,2·φ<sub>eff</sub>)", f"1 / (1 + 0,2 · {kz1(S.phi_ef)})", fmt(A_, 3))
+        R("A = 1/(1+0,2·φ<sub>eff,b</sub>)", f"1 / (1 + 0,2 · {kz1(S.phi_ef)})", fmt(A_, 3))
         R("B = √(1+2ω)", f"√(1 + 2 · {fmt(k.omega, 4)})", fmt(B_, 3))
         R("C = 1,7 − r<sub>m</sub>", "Ersatzwert nach O.6, wenn r<sub>m</sub> nicht bekannt", kz(C_))
         R("λ<sub>lim</sub> = 20·A·B·C/√n  (DIN EN 1992-1-1:2025-09, Gl. O.12)",
@@ -792,7 +792,7 @@ def ausgabe(E):
         R("K<sub>r</sub> = (n<sub>u</sub> − n)/(n<sub>u</sub> − n<sub>bal</sub>) ≤ 1",
           f"({fmt(nu, 4)} − {fmt(k.n, 4)}) / ({fmt(nu, 4)} − 0,4)", fmt(k.Kr, 4) + kr_note)
         R("β = 0,35 + f<sub>ck</sub>/200 − λ/150", f"0,35 + {kz(S.fck)}/200 − {fmt(k.lam, 2)}/150", fmt(beta, 3))
-        R("K<sub>φ</sub> = 1 + β·φ<sub>eff</sub>", f"1 + {fmt(beta, 3)} · {kz1(S.phi_ef)}", fmt(k.Kphi, 3))
+        R("K<sub>φ</sub> = 1 + β·φ<sub>eff,b</sub>", f"1 + {fmt(beta, 3)} · {kz1(S.phi_ef)}", fmt(k.Kphi, 3))
         if ist2011:
             R("k<sub>1</sub> = 1 (λ ≥ 35) bzw. λ/10 − 2,5", f"λ = {fmt(k.lam, 2)}", fmt(k.k1, 3))
             R("1/r<sub>0</sub> = ε<sub>yd</sub>/(0,45·d)", f"{fmt(eps_yd, 6)} / (0,45 · {fmt(S.h - S.d1, 1)})",
@@ -1038,7 +1038,7 @@ if __name__ == "__main__":
                              description="f_ck (N/mm²):", style=sty, layout=lay)
     e0_w = widgets.FloatText(value=0.0, description="Lastausmitte e0 (cm):", style=sty, layout=lay)
     N_w = widgets.FloatText(value=645.3, description="Normalkraft N_Ed (kN):", style=sty, layout=lay)
-    phi_w = widgets.FloatText(value=2.0, description="Kriechzahl φ_eff (-):", style=sty, layout=lay)
+    phi_w = widgets.FloatText(value=2.0, description="Kriechzahl φ_eff,b (-):", style=sty, layout=lay)
     expo_w = widgets.Dropdown(options=[MANUELL] + list(EXPO_KLASSEN), value="XC1",
                               description="Expositionsklasse:", style=sty, layout=lay)
     verf_w = widgets.Dropdown(options=list(VERFAHREN), value=VERFAHREN_ERC,
@@ -1130,7 +1130,7 @@ if __name__ == "__main__":
             try:
                 display(HTML(mb_vergleich_as_html()))
                 display(HTML(mb_vergleich_html(l0_m=l0_w.value, fck=fck_w.value, c_nom_mm=_c_nom(),
-                                               d_bue_mm=float(bue_w.value), phi_ef=0.0)))   # mb rechnet mit φ_eff = 0
+                                               d_bue_mm=float(bue_w.value), phi_ef=0.0)))   # mb rechnet mit φ_eff,b = 0
             except Exception as ex:
                 _fehler(f"{type(ex).__name__}: {ex}")
 

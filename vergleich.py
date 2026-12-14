@@ -89,7 +89,7 @@ def _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1):
         notiz = (f"Gleiche Stützen, unbewehrt (EC2:2025-09, 14.4.5.2) gegen bewehrt ({n_st} Ø{d_l}, "
                  f"Nennkrümmungsverfahren). Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
                  f"c<sub>nom</sub> = {nk.fmt(c, 0)} mm · Bügel Ø{bue} · "
-                 f"d<sub>1</sub> = {(nk.fmt(d1, 0) + ' mm') if d1 else 'automatisch'} · φ<sub>eff</sub> = {nk.fmt(phi, 2)}")
+                 f"d<sub>1</sub> = {(nk.fmt(d1, 0) + ' mm') if d1 else 'automatisch'} · φ<sub>eff,b</sub> = {nk.fmt(phi, 2)}")
         pdf = pdf_export.pdf_bericht("Vergleich bewehrte ↔ unbewehrte Stütze",
                                      "Maximale Tragfähigkeit nebeneinander",
                                      [pdf_export.vergleich_html(df), pdf_export.balken_png(df)], [notiz],
@@ -123,7 +123,7 @@ def _abbildung_arbeit(df):
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
     st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
                 f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
-                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_ef = {phi:g} kommen aus der Seitenleiste. Bewehrung: immer wie dort "
+                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_eff,b = {phi:g} kommen aus der Seitenleiste. Bewehrung: immer wie dort "
                 f"eingestellt (feste Stabwahl, auch im Automatik-Modus).")
     t1, t2, t3 = st.tabs(["Tabelle", "Balkendiagramm", "Verlauf über e0"])
     with t1:
