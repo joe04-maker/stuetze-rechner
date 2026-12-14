@@ -264,6 +264,7 @@ class Kruemmung:
     Kphi: float = 1.0
     inv_r0: float = 0.0       # [1/mm]
     inv_r: float = 0.0        # [1/mm]
+    c_r: float = 10.0         # Beiwert c_{1/r} (2025 ausgesteift: 8; 2011: 10)
     e2: float = 0.0           # größte Zusatzausmitte (Stützenmitte) [mm]
     xi_krit: float = 1.0      # kritischer Schnitt x/l0 (0 = Fuß, 1 = Kopf)
     abc: tuple = ()           # (A, B, C) der Grenzschlankheit (nur Ausgabe 2025)
@@ -322,7 +323,8 @@ def nennkruemmung(S, As, N):
         else:
             k.k1 = 1.0                                       # 2025: kein k1 in O.7.3
         k.inv_r = k.k1 * k.Kr * k.Kphi * k.inv_r0
-        k.e2 = k.inv_r * S.l0 ** 2 / 10.0
+        k.c_r = 10.0 if S.ausgabe == "2011" else 8.0      # 2025 O.7.2(4): ausgesteift → c = 8
+        k.e2 = k.inv_r * S.l0 ** 2 / k.c_r
 
     g, xi = _kritischer_schnitt(e_fuss, e_kopf, k.e2)
     k.xi_krit = xi
@@ -771,7 +773,7 @@ def ausgabe(E):
     R("Prüfung: λ ≤ λ<sub>lim</sub> ?", f"{fmt(k.lam, 2)} {'&gt;' if k.theorie2 else '≤'} {fmt(k.lam_lim, 2)}",
       "Theorie II. Ordnung nötig" if k.theorie2 else "Theorie I. Ordnung genügt")
 
-    H("Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = 10)")
+    H("Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = " + ("10" if ist2011 else "8, ausgesteift") + ")")
     R("e<sub>i</sub> = l<sub>0</sub>/400", f"{kz(S.l0)} / 400", f"{fmt(k.e_i, 2)} mm")
     if S.mit_emin:
         R("e<sub>min</sub> = max(h/30; 20 mm), zusätzlich angesetzt", f"max({kz(S.h)}/30; 20)", f"{fmt(k.e_min, 2)} mm")
@@ -806,7 +808,7 @@ def ausgabe(E):
               sci(k.inv_r0) + " mm<sup>−1</sup>")
             R("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr, 4)} · {fmt(k.Kphi, 3)} · {sci(k.inv_r0)}",
               sci(k.inv_r) + " mm<sup>−1</sup>")
-            R("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/c", f"{sci(k.inv_r)} · {gz(S.l0)}² / 10", f"{fmt(k.e2, 2)} mm")
+            R("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/c<sub>1/r</sub>  (Gl. O.18)", f"{sci(k.inv_r)} · {gz(S.l0)}² / 8", f"{fmt(k.e2, 2)} mm")
 
     H("Bemessungsmoment")
     I("Kritischer Schnitt x (größtes M<sub>Ed</sub>)", f"{fmt(k.xi_krit * S.l0 / 1000)} m")
