@@ -12,6 +12,16 @@ FARBE_UNB = "#6c8ebf"
 FARBE_BEW = "#c0392b"
 
 
+
+def tabelle_dauerhaft(name, start, **kw):
+    """st.data_editor, dessen Inhalt beim Wechsel auf eine andere Seite erhalten bleibt."""
+    key = f"tab_{name}"
+    if key not in st.session_state:                     # neu oder nach dem Seitenwechsel aufgeräumt
+        st.session_state[f"_basis_{name}"] = st.session_state.get(f"_stand_{name}", start)
+    ed = st.data_editor(st.session_state[f"_basis_{name}"], key=key, **kw)
+    st.session_state[f"_stand_{name}"] = ed
+    return ed
+
 def _zahl(t):
     return float(t.replace(",", "."))
 
@@ -278,17 +288,18 @@ def uebersicht(df):
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
     st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
                 f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
-                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_eff,b = {phi:g} kommen aus der Seitenleiste. Bewehrung: immer wie dort "
-                f"eingestellt (feste Stabwahl, auch im Automatik-Modus).")
+                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_eff,b = {phi:g} kommen aus der Seitenleiste "
+                f"und dem Feld „Bewehrung und Betondeckung“ im Tab „Bewehrte Stütze“. Bewehrung: immer feste Stabwahl, "
+                f"auch im Automatik-Modus.")
     t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Abbildung für die Arbeit", "Verlauf über e0"])
     with t1:
         st.caption("Eine Zeile je Fall. e0 = 0: zentrisch. "
-                   "Zeile hinzufügen: + unter der Tabelle; löschen: Zeile links markieren, dann 🗑.")
+                   "Zeile hinzufügen: in die leere letzte Zeile klicken; löschen: Zeile links markieren, dann 🗑.")
         sb, sh, se = "Breite b (cm)", "Höhe h (cm)", "Ausmitte e0 (cm)"
         start = pd.DataFrame([{sb: b_, sh: h_, se: e_} for b_, h_, e_ in
                               ((20, 20, 0), (20, 20, 2), (25, 25, 0), (25, 25, 2.5), (30, 30, 0), (30, 30, 3))])
         zahl = dict(min_value=10.0, max_value=200.0, step=0.5, format="localized", required=True)
-        ed = st.data_editor(start, key="vg_tab", num_rows="dynamic", hide_index=True, width="stretch", column_config={
+        ed = tabelle_dauerhaft("vg", start, num_rows="dynamic", hide_index=True, width="stretch", column_config={
             sb: st.column_config.NumberColumn(**zahl), sh: st.column_config.NumberColumn(**zahl),
             se: st.column_config.NumberColumn(min_value=0.0, max_value=100.0, step=0.1, default=0.0,
                                               format="localized", help="Lastausmitte am Stützenkopf; 0 = zentrisch")})
