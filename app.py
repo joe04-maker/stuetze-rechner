@@ -1,6 +1,7 @@
 """Streamlit-Oberfläche: bewehrte (Nennkrümmungsverfahren) und unbewehrte Stütze (Abschnitt 14), DIN EN 1992-1-1."""
 import re
 
+import pandas as pd
 import streamlit as st
 
 import nennkruemmung_stuetze as nk
@@ -106,6 +107,41 @@ def _varianten_zeilen(text):
         t = [x for x in re.split(r"[;\s]+", z) if x]
         out.append((z, t) if len(t) in (3, 4, 5) else (z, "erwartet: b h N_k [fck [e0]]"))
     return out
+
+
+_SEITE = "wie Seitenleiste"
+SP_B, SP_H, SP_N, SP_C, SP_E = "Breite b (cm)", "Höhe h (cm)", "N_k (kN)", "Beton", "Ausmitte e0 (cm)"
+
+
+def _start(zeilen):
+    """Startwerte der Eingabetabelle: (b, h, N_k, e0) je Variante."""
+    return pd.DataFrame([{SP_B: b, SP_H: h, SP_N: N, SP_C: _SEITE, SP_E: e0} for b, h, N, e0 in zeilen])
+
+
+def varianten_eingabe(start, key):
+    """Eingabetabelle der Varianten -> Text 'b h N_k fck e0' je Zeile für die Rechenfunktionen."""
+    st.caption(f"Eine Zeile je Variante. N_k charakteristisch, N_Ed = 1,5 · N_k{' + 1,35 · G_k' if mit_g else ''}. "
+               f"Beton „{_SEITE}“ = {ub.fck_klasse(fck)}. e0 = 0: zentrisch. "
+               "Zeile hinzufügen: + unter der Tabelle; löschen: Zeile links markieren, dann 🗑.")
+    zahl = dict(format="localized", required=True)
+    ed = st.data_editor(start, key=key, num_rows="dynamic", hide_index=True, width="stretch", column_config={
+        SP_B: st.column_config.NumberColumn(min_value=10.0, max_value=200.0, step=0.5, **zahl),
+        SP_H: st.column_config.NumberColumn(min_value=10.0, max_value=200.0, step=0.5, **zahl),
+        SP_N: st.column_config.NumberColumn(min_value=0.1, max_value=100000.0, step=0.1, **zahl,
+                                            help="Charakteristische Normalkraft (Druck positiv)"),
+        SP_C: st.column_config.SelectboxColumn(options=[_SEITE] + [ub.fck_klasse(f) for f in nk.FCK_OPTIONEN],
+                                               default=_SEITE, required=True),
+        SP_E: st.column_config.NumberColumn(min_value=0.0, max_value=100.0, step=0.1, default=0.0, format="localized",
+                                            help="Lastausmitte am Stützenkopf; 0 = zentrisch"),
+    })
+    zeilen = []
+    for _, r in ed.iterrows():
+        if any(pd.isna(r[k]) for k in (SP_B, SP_H, SP_N)):
+            continue
+        f = fck if (pd.isna(r[SP_C]) or r[SP_C] == _SEITE) else int(str(r[SP_C])[1:].split("/")[0])
+        e0 = 0.0 if pd.isna(r[SP_E]) else float(r[SP_E])
+        zeilen.append(f"{float(r[SP_B]):g} {float(r[SP_H]):g} {float(r[SP_N]):g} {f:g} {e0:g}")
+    return "\n".join(zeilen)
 
 
 def teile_alle_bewehrt(text):
@@ -248,9 +284,8 @@ with top_bew:
                 html(nk._box("rot", f"❌ {type(ex).__name__}: {ex}"))
 
     with tab2:
-        st.caption("Je Zeile eine Variante: b h N_k [fck [e0]] (cm, cm, kN, N/mm², cm). Ohne e0 zentrisch, ohne fck gilt der Wert links.")
-        text = st.text_area("Varianten", "20 20 381,5\n20 20 297,2 25 2\n25 25 620,4\n25 25 501,4 25 2,5\n30 30 888,2\n30 30 722,8 25 3",
-                            height=170)
+        text = varianten_eingabe(_start([(20, 20, 381.5, 0), (20, 20, 297.2, 2), (25, 25, 620.4, 0),
+                                         (25, 25, 501.4, 2.5), (30, 30, 888.2, 0), (30, 30, 722.8, 3)]), "bew_var_tab")
         if st.button("Varianten rechnen 📋"):
             v_html = nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
             pdf_knopf(lambda: pdf_export.pdf_bericht(
@@ -304,8 +339,8 @@ with top_unb:
             except Exception as ex:
                 html(nk._box("rot", f"❌ Eingabefehler: {ex}"))
     with u2:
-        st.caption("Je Zeile eine Variante: b h N_k [fck [e0]] (cm, cm, kN, N/mm², cm). Ohne e0 zentrisch, ohne fck gilt die Seitenleiste.")
-        ub_text = st.text_area("Varianten", "20 20 188,0\n20 20 118,5 25 2\n25 25 341,8\n25 25 227,9 25 2,5\n30 30 537,7\n30 30 372,3 25 3", height=170, key="ub_var")
+        ub_text = varianten_eingabe(_start([(20, 20, 188.0, 0), (20, 20, 118.5, 2), (25, 25, 341.8, 0),
+                                            (25, 25, 227.9, 2.5), (30, 30, 537.7, 0), (30, 30, 372.3, 3)]), "ub_var_tab")
         if st.button("Varianten rechnen 📋", key="ub_var_btn"):
             ub_v_html = ub.varianten_unbewehrt(zeilen_ned(ub_text, l0), l0, fck, phi_ef=phi)
             pdf_knopf(lambda: pdf_export.pdf_bericht(

@@ -205,17 +205,34 @@ def _balken_ausmitte(p):
 
 
 def _zahlen(p):
-    t = pd.DataFrame({
-        "Querschnitt": p["QS"],
-        "unbewehrt zentrisch": p["uz"], "unbewehrt Ausmitte": p["ue"],
-        "Abnahme unbewehrt [%]": (p["ue"] / p["uz"] - 1) * 100,
-        "bewehrt zentrisch": p["bz"], "bewehrt Ausmitte": p["be"],
-        "Abnahme bewehrt [%]": (p["be"] / p["bz"] - 1) * 100,
-        "ΔN zentrisch [%]": (p["bz"] / p["uz"] - 1) * 100,
-        "ΔN Ausmitte [%]": (p["be"] / p["ue"] - 1) * 100})
-    f1, f1p = "{:.1f}", "{:+.1f}"
-    return t.style.format({c: (f1p if "%" in c else f1) for c in t.columns if c != "Querschnitt"},
-                          decimal=",", na_rep="–")
+    """Tabelle wie in der Arbeit: Spalten je Querschnitt zentrisch/exzentrisch, Zeilen N_Rd und ΔN."""
+    def z(v, plus=False):
+        if pd.isna(v):
+            return "–"
+        return (f"{v:+.1f}" if plus else f"{v:.1f}").replace(".", ",")
+
+    def punkt(f):
+        return f'<span style="display:inline-block;width:.7em;height:.7em;background:{f};margin-right:.4em"></span>'
+
+    rand = "1px solid rgba(128,128,128,.35)"
+    th = f'style="padding:4px 10px;text-align:center;border-bottom:{rand}"'
+    td = 'style="padding:4px 10px;text-align:right"'
+    k1 = "".join(f'<th colspan="2" {th}>{r.QS}</th>' for _, r in p.iterrows())
+    k2 = "".join(f'<th {th}>zentrisch</th><th {th}>exz.</th>' for _ in range(len(p)))
+    zeilen = [
+        (punkt(FARBE_BEW) + "N<sub>Rd</sub> bewehrt [kN]", [(r.bz, r.be) for _, r in p.iterrows()], False),
+        (punkt(FARBE_UNB) + "N<sub>Rd</sub> unbewehrt [kN]", [(r.uz, r.ue) for _, r in p.iterrows()], False),
+        ("Δ<sub>N</sub> [%]", [((r.bz / r.uz - 1) * 100, (r.be / r.ue - 1) * 100) for _, r in p.iterrows()], True),
+    ]
+    body = ""
+    for i, (name, werte, plus) in enumerate(zeilen):
+        oben = f";border-top:{rand}" if i == 2 else ""
+        zellen = "".join(f'<td {td[:-1]}{oben}">{z(a_, plus)}</td><td {td[:-1]}{oben}">{z(b_, plus)}</td>'
+                         for a_, b_ in werte)
+        body += f'<tr><td style="padding:4px 10px;white-space:nowrap{oben}">{name}</td>{zellen}</tr>'
+    return (f'<table style="border-collapse:collapse;font-size:0.95rem;margin-bottom:.5rem">'
+            f'<thead><tr><th style="border-bottom:{rand}"></th>{k1}</tr>'
+            f'<tr><th style="border-bottom:{rand}"></th>{k2}</tr></thead><tbody>{body}</tbody></table>')
 
 
 def _querschnitt_statt_bewehrung(p):
@@ -248,10 +265,9 @@ def uebersicht(df):
         st.markdown("#### Einfluss der Ausmitte")
         st.caption("Gestrichelt: zentrisch, gefüllt: mit Ausmitte. Die Zahl zeigt die Abnahme gegenüber zentrisch.")
         st.altair_chart(ch2, width="stretch")
-    st.markdown("#### Zahlen (N_Rd in kN)")
-    st.dataframe(_zahlen(p), hide_index=True, width="stretch")
-    st.caption("Abnahme: Verlust durch die Ausmitte gegenüber zentrisch. "
-               "ΔN: Zuwachs der bewehrten gegenüber der unbewehrten Stütze.")
+    st.markdown("#### Zahlen")
+    st.markdown(_zahlen(p), unsafe_allow_html=True)
+    st.caption("$\\Delta_N$: Zuwachs der bewehrten gegenüber der unbewehrten Stütze.")
     saetze = _querschnitt_statt_bewehrung(p)
     if saetze:
         st.markdown("#### Querschnitt statt Bewehrung")
@@ -266,23 +282,18 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
                 f"eingestellt (feste Stabwahl, auch im Automatik-Modus).")
     t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Abbildung für die Arbeit", "Verlauf über e0"])
     with t1:
-        st.markdown("Eine Zeile je Fall: `b h e0` (cm, cm, cm). e0 = 0 bedeutet zentrisch.")
-        text = st.text_area("Fälle", "20 20 0\n20 20 2\n25 25 0\n25 25 2,5\n30 30 0\n30 30 3",
-                            height=150, key="vg_text")
-        faelle, fehler = [], []
-        for nr, z in enumerate(text.splitlines(), 1):
-            z = z.strip()
-            if not z or z.startswith("#"):
-                continue
-            try:
-                t = [x for x in re.split(r"[;\s]+", z) if x]
-                if len(t) not in (2, 3):
-                    raise ValueError("erwartet: b h [e0]")
-                faelle.append((_zahl(t[0]), _zahl(t[1]), _zahl(t[2]) if len(t) == 3 else 0.0))
-            except Exception as ex:
-                fehler.append(f"Zeile {nr}: „{z}“ → {ex}")
-        for f in fehler:
-            st.error(f)
+        st.caption("Eine Zeile je Fall. e0 = 0: zentrisch. "
+                   "Zeile hinzufügen: + unter der Tabelle; löschen: Zeile links markieren, dann 🗑.")
+        sb, sh, se = "Breite b (cm)", "Höhe h (cm)", "Ausmitte e0 (cm)"
+        start = pd.DataFrame([{sb: b_, sh: h_, se: e_} for b_, h_, e_ in
+                              ((20, 20, 0), (20, 20, 2), (25, 25, 0), (25, 25, 2.5), (30, 30, 0), (30, 30, 3))])
+        zahl = dict(min_value=10.0, max_value=200.0, step=0.5, format="localized", required=True)
+        ed = st.data_editor(start, key="vg_tab", num_rows="dynamic", hide_index=True, width="stretch", column_config={
+            sb: st.column_config.NumberColumn(**zahl), sh: st.column_config.NumberColumn(**zahl),
+            se: st.column_config.NumberColumn(min_value=0.0, max_value=100.0, step=0.1, default=0.0,
+                                              format="localized", help="Lastausmitte am Stützenkopf; 0 = zentrisch")})
+        faelle = [(float(r[sb]), float(r[sh]), 0.0 if pd.isna(r[se]) else float(r[se]))
+                  for _, r in ed.iterrows() if not (pd.isna(r[sb]) or pd.isna(r[sh]))]
         if st.button("Vergleich berechnen 📊", type="primary", key="vg_btn") or st.session_state.get("vg_df") is not None:
             if faelle:
                 with st.spinner("Rechne …"):
