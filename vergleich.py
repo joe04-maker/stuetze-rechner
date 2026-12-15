@@ -37,7 +37,8 @@ def tabelle(faelle, l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
         nu = n_rd_unbewehrt(b, h, l0, fck, e0, phi)
         r = ub.rechne_unbewehrt(b, h, l0, fck, e0, 1.0, phi_ef=phi)
         zeilen.append(dict(
-            Fall=f"{b:.0f}×{h:.0f}, " + ("zentrisch" if e0 == 0 else f"e0 = {e0:g} cm"),
+            Fall=f"{b:.0f}×{h:.0f}, " + ("zentrisch" if e0 == 0 else f"e0 = {e0:g} cm".replace(".", ",")),
+            b=b, h=h, e0=e0,
             **{"λ": r["lam"], "N_Rd unbewehrt [kN]": nu, "N_Rd bewehrt [kN]": nb,
                "Zuwachs [kN]": nb - nu, "Zuwachs [%]": (nb / nu - 1) * 100 if nu > 0 else float("nan"),
                "Faktor bew./unbew.": nb / nu if nu > 0 else float("nan"), "maßgebend (bewehrt)": massg}))
@@ -120,12 +121,148 @@ def _abbildung_arbeit(df):
         st.warning(f"Abbildung nicht möglich: {type(ex).__name__}: {ex}")
 
 
+def _k(x, n=1):
+    """Zahl mit Dezimalkomma."""
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+def _qs(b, h):
+    return f"{b:.0f}×{h:.0f}"
+
+
+def _paare(df):
+    """Je Querschnitt: N_Rd zentrisch und mit Ausmitte, unbewehrt und bewehrt."""
+    zeilen = []
+    for (b, h), g in df.groupby(["b", "h"], sort=False):
+        z, e = g[g["e0"] == 0], g[g["e0"] > 0]
+        zeilen.append(dict(
+            QS=_qs(b, h), A=b * h, e0=(e["e0"].iloc[0] if len(e) else None),
+            uz=(z["N_Rd unbewehrt [kN]"].iloc[0] if len(z) else None),
+            ue=(e["N_Rd unbewehrt [kN]"].iloc[0] if len(e) else None),
+            bz=(z["N_Rd bewehrt [kN]"].iloc[0] if len(z) else None),
+            be=(e["N_Rd bewehrt [kN]"].iloc[0] if len(e) else None)))
+    # Prozente aus den angezeigten, auf 0,1 kN gerundeten Werten (wie in der Arbeit)
+    return pd.DataFrame(zeilen).round({"uz": 1, "ue": 1, "bz": 1, "be": 1})
+
+
+def _balken_lastfall(p, exz):
+    """Balken unbewehrt/bewehrt je Querschnitt mit Zuwachs Δ_N in %."""
+    su, sb = ("ue", "be") if exz else ("uz", "bz")
+    p = p.dropna(subset=[su, sb])
+    if p.empty:
+        return None
+    lang = pd.DataFrame(
+        [dict(QS=r.QS, Stütze="unbewehrt", N=r[su]) for _, r in p.iterrows()]
+        + [dict(QS=r.QS, Stütze="bewehrt", N=r[sb]) for _, r in p.iterrows()])
+    lang["Text"] = lang["N"].map(lambda x: _k(x))
+    zuw = p.assign(D=(p[sb] / p[su] - 1) * 100, Y=p[[su, sb]].max(axis=1))
+    zuw["Text"] = zuw["D"].map(lambda x: "ΔN = +" + _k(x) + " %")
+    reihe = list(p["QS"])
+    farbe = alt.Color("Stütze:N", sort=["unbewehrt", "bewehrt"],
+                      scale=alt.Scale(domain=["unbewehrt", "bewehrt"], range=[FARBE_UNB, FARBE_BEW]),
+                      legend=alt.Legend(title=None, orient="top"))
+    x = alt.X("QS:N", sort=reihe, title="Querschnitt in cm", axis=alt.Axis(labelAngle=0))
+    ymax = float(zuw["Y"].max()) * 1.18
+    basis = alt.Chart(lang).encode(
+        x=x, xOffset=alt.XOffset("Stütze:N", sort=["unbewehrt", "bewehrt"]),
+        y=alt.Y("N:Q", title="N_Rd in kN", scale=alt.Scale(domain=[0, ymax]), axis=alt.Axis(format="d")), color=farbe,
+        tooltip=["QS", "Stütze", alt.Tooltip("N:Q", title="N_Rd [kN]", format=".1f")])
+    werte = basis.mark_text(dy=-7, fontSize=12).encode(text="Text:N")
+    pille = alt.Chart(zuw).mark_text(dy=-26, fontSize=13, fontWeight="bold").encode(
+        x=x, y="Y:Q", text="Text:N")
+    return (basis.mark_bar() + werte + pille).properties(height=360)
+
+
+def _balken_ausmitte(p):
+    """Einfluss der Ausmitte: gestrichelt zentrisch, gefüllt mit Ausmitte, Abminderung in %."""
+    p = p.dropna(subset=["uz", "ue", "bz", "be"])
+    if p.empty:
+        return None
+    lang = []
+    for _, r in p.iterrows():
+        for st_, z, e in (("unbewehrt", r.uz, r.ue), ("bewehrt", r.bz, r.be)):
+            lang.append(dict(QS=r.QS, Stütze=st_, Nz=z, Ne=e, Text=_k((e / z - 1) * 100) + " %"))
+    lang = pd.DataFrame(lang)
+    reihe = list(p["QS"])
+    farbe = alt.Color("Stütze:N", sort=["unbewehrt", "bewehrt"],
+                      scale=alt.Scale(domain=["unbewehrt", "bewehrt"], range=[FARBE_UNB, FARBE_BEW]),
+                      legend=alt.Legend(title=None, orient="top"))
+    enc = dict(x=alt.X("QS:N", sort=reihe, title="Querschnitt in cm", axis=alt.Axis(labelAngle=0)),
+               xOffset=alt.XOffset("Stütze:N", sort=["unbewehrt", "bewehrt"]))
+    ymax = float(lang["Nz"].max()) * 1.12
+    zentr = alt.Chart(lang).mark_bar(fillOpacity=0, strokeDash=[5, 3], strokeWidth=1.6).encode(
+        y=alt.Y("Nz:Q", title="N_Rd in kN", scale=alt.Scale(domain=[0, ymax]), axis=alt.Axis(format="d")),
+        stroke=alt.Stroke("Stütze:N", sort=["unbewehrt", "bewehrt"],
+                          scale=alt.Scale(domain=["unbewehrt", "bewehrt"], range=[FARBE_UNB, FARBE_BEW]),
+                          legend=None),
+        tooltip=["QS", "Stütze", alt.Tooltip("Nz:Q", title="zentrisch [kN]", format=".1f")], **enc)
+    exz = alt.Chart(lang).mark_bar(opacity=0.9).encode(
+        y="Ne:Q", color=farbe,
+        tooltip=["QS", "Stütze", alt.Tooltip("Ne:Q", title="mit Ausmitte [kN]", format=".1f")], **enc)
+    txt = alt.Chart(lang).mark_text(dy=-8, fontSize=12, fontWeight="bold").encode(
+        y="Nz:Q", text="Text:N", **enc)
+    return (zentr + exz + txt).properties(height=360)
+
+
+def _zahlen(p):
+    t = pd.DataFrame({
+        "Querschnitt": p["QS"],
+        "unbew. zentr.": p["uz"], "unbew. Ausm.": p["ue"],
+        "Abn. unbew. [%]": (p["ue"] / p["uz"] - 1) * 100,
+        "bew. zentr.": p["bz"], "bew. Ausm.": p["be"],
+        "Abn. bew. [%]": (p["be"] / p["bz"] - 1) * 100,
+        "ΔN zentr. [%]": (p["bz"] / p["uz"] - 1) * 100,
+        "ΔN Ausm. [%]": (p["be"] / p["ue"] - 1) * 100})
+    f1, f1p = "{:.1f}", "{:+.1f}"
+    return t.style.format({c: (f1p if "%" in c else f1) for c in t.columns if c != "Querschnitt"},
+                          decimal=",", na_rep="–")
+
+
+def _querschnitt_statt_bewehrung(p):
+    """Trägt ein größerer unbewehrter Querschnitt mehr als ein kleinerer bewehrter?"""
+    saetze = []
+    for su, sb, name in (("uz", "bz", "zentrisch"), ("ue", "be", "mit Ausmitte")):
+        q = p.dropna(subset=[su, sb]).sort_values("A")
+        for _, rb in q.iterrows():
+            for _, ru in q[q["A"] > rb.A].iterrows():
+                if ru[su] >= rb[sb]:
+                    saetze.append(f"**{name}:** unbewehrt {ru.QS} trägt {_k(ru[su])} kN, bewehrt {rb.QS} "
+                                  f"nur {_k(rb[sb])} kN (+{_k((ru[su] / rb[sb] - 1) * 100)} %).")
+                    break
+    return saetze
+
+
+def uebersicht(df):
+    """Vergleichsseite: Lastfall umschalten, Balken mit Δ_N, Einfluss der Ausmitte, Zahlen."""
+    p = _paare(df)
+    wahl = st.segmented_control("Lastfall", ["zentrisch", "mit Ausmitte"], default="zentrisch",
+                                key="vg_lastfall")
+    ch = _balken_lastfall(p, wahl == "mit Ausmitte")
+    st.markdown("#### Tragfähigkeit unbewehrt und bewehrt")
+    if ch is None:
+        st.info("Für diesen Lastfall gibt es keine Fälle in der Tabelle.")
+    else:
+        st.altair_chart(ch, width="stretch")
+    ch2 = _balken_ausmitte(p)
+    if ch2 is not None:
+        st.markdown("#### Einfluss der Ausmitte")
+        st.caption("Gestrichelt: zentrisch, gefüllt: mit Ausmitte. Die Zahl zeigt die Abnahme gegenüber zentrisch.")
+        st.altair_chart(ch2, width="stretch")
+    st.markdown("#### Zahlen (N_Rd in kN)")
+    st.dataframe(_zahlen(p), hide_index=True, width="stretch")
+    saetze = _querschnitt_statt_bewehrung(p)
+    if saetze:
+        st.markdown("#### Querschnitt statt Bewehrung")
+        for s_ in saetze:
+            st.markdown("- " + s_)
+
+
 def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
     st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
                 f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
                 f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_eff,b = {phi:g} kommen aus der Seitenleiste. Bewehrung: immer wie dort "
                 f"eingestellt (feste Stabwahl, auch im Automatik-Modus).")
-    t1, t2, t3 = st.tabs(["Tabelle", "Balkendiagramm", "Verlauf über e0"])
+    t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Abbildung für die Arbeit", "Verlauf über e0"])
     with t1:
         st.markdown("Eine Zeile je Fall: `b h e0` (cm, cm, cm). e0 = 0 bedeutet zentrisch.")
         text = st.text_area("Fälle", "20 20 0\n20 20 2\n25 25 0\n25 25 2,5\n30 30 0\n30 30 3",
@@ -152,13 +289,19 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
         df = st.session_state.get("vg_df")
         if df is not None:
             st.dataframe(
-                df.style.format({"λ": "{:.1f}", "N_Rd unbewehrt [kN]": "{:.1f}", "N_Rd bewehrt [kN]": "{:.1f}",
+                df.drop(columns=["b", "h", "e0"]).style.format({"λ": "{:.1f}", "N_Rd unbewehrt [kN]": "{:.1f}", "N_Rd bewehrt [kN]": "{:.1f}",
                                  "Zuwachs [kN]": "{:+.1f}", "Zuwachs [%]": "{:+.0f} %",
                                  "Faktor bew./unbew.": "{:.2f}"}, decimal=",") ,
                 hide_index=True, width="stretch")
-            st.download_button("Tabelle als CSV ⬇️", df.to_csv(index=False, sep=";", decimal=","),
+            st.download_button("Tabelle als CSV ⬇️", df.drop(columns=["b", "h", "e0"]).to_csv(index=False, sep=";", decimal=","),
                                "vergleich_bewehrt_unbewehrt.csv", "text/csv")
             _pdf_knopf(df, l0, fck, phi, c, bue, d_l, n_st, d1)
+    with t4:
+        df = st.session_state.get("vg_df")
+        if df is None:
+            st.info("Zuerst im Tab **Tabelle** auf „Vergleich berechnen“ klicken.")
+        else:
+            uebersicht(df)
     with t2:
         df = st.session_state.get("vg_df")
         if df is None:

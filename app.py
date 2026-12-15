@@ -219,7 +219,7 @@ with top_bew:
         c1, c2, c3, c4 = st.columns(4)
         b = c1.number_input("Breite b (cm)", 10.0, 200.0, 20.0, 1.0)
         h = c2.number_input("Höhe h (cm)", 10.0, 200.0, 20.0, 1.0)
-        N = c3.number_input("Charakt. Normalkraft N_k (kN)", 1.0, 100000.0, 430.2, 1.0)
+        N = c3.number_input("Charakt. Normalkraft N_k (kN)", 1.0, 100000.0, 381.5, 1.0)
         e0 = c4.number_input("Lastausmitte e0 (cm)", 0.0, 100.0, 0.0, 0.5)
         if st.button("Berechnen 🚀", type="primary"):
             try:
@@ -249,7 +249,7 @@ with top_bew:
 
     with tab2:
         st.caption("Je Zeile eine Variante: b h N_k [fck [e0]] (cm, cm, kN, N/mm², cm). Ohne e0 zentrisch, ohne fck gilt der Wert links.")
-        text = st.text_area("Varianten", "20 20 406,6\n20 20 325,4 25 2\n25 25 634,4\n25 25 517,7 25 2,5\n30 30 897,1\n30 30 728,6 25 3",
+        text = st.text_area("Varianten", "20 20 381,5\n20 20 297,2 25 2\n25 25 620,4\n25 25 501,4 25 2,5\n30 30 888,2\n30 30 722,8 25 3",
                             height=170)
         if st.button("Varianten rechnen 📋"):
             v_html = nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
