@@ -123,7 +123,7 @@ def _abbildung_arbeit(df):
         st.image(png, width=900)
         st.caption("Format für die Arbeit: 16 × 10 cm, Schrift 10 pt, Dezimalkomma.")
         k1, k2 = st.columns(2)
-        k1.download_button("📄 Als PDF (für LaTeX)", pdf_export.balken_pdf(df), file_name="vergleich_balken.pdf",
+        k1.download_button("📄 Als PDF", pdf_export.balken_pdf(df), file_name="vergleich_balken.pdf",
                            mime="application/pdf", key="vg_abb_pdf", on_click="ignore")
         k2.download_button("🖼️ Als PNG (300 dpi)", png, file_name="vergleich_balken.png",
                            mime="image/png", key="vg_abb_png", on_click="ignore")
