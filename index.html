@@ -21,7 +21,9 @@
     ];
     mount(
       {
-        requirements: ["matplotlib", "reportlab", "altair", "pandas"],
+        // reportlab 5.0.0: neuere Versionen brauchen Pillow 13, das es im Browser (Pyodide) noch nicht gibt.
+        // altair und pandas bringt Streamlit selbst mit.
+        requirements: ["matplotlib", "reportlab==5.0.0"],
         entrypoint: "app.py",
         files: Object.fromEntries(dateien.map((f) => [f, { url: "./" + f }])),
       },
