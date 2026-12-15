@@ -207,12 +207,12 @@ def _balken_ausmitte(p):
 def _zahlen(p):
     t = pd.DataFrame({
         "Querschnitt": p["QS"],
-        "unbew. zentr.": p["uz"], "unbew. Ausm.": p["ue"],
-        "Abn. unbew. [%]": (p["ue"] / p["uz"] - 1) * 100,
-        "bew. zentr.": p["bz"], "bew. Ausm.": p["be"],
-        "Abn. bew. [%]": (p["be"] / p["bz"] - 1) * 100,
-        "ΔN zentr. [%]": (p["bz"] / p["uz"] - 1) * 100,
-        "ΔN Ausm. [%]": (p["be"] / p["ue"] - 1) * 100})
+        "unbewehrt zentrisch": p["uz"], "unbewehrt Ausmitte": p["ue"],
+        "Abnahme unbewehrt [%]": (p["ue"] / p["uz"] - 1) * 100,
+        "bewehrt zentrisch": p["bz"], "bewehrt Ausmitte": p["be"],
+        "Abnahme bewehrt [%]": (p["be"] / p["bz"] - 1) * 100,
+        "ΔN zentrisch [%]": (p["bz"] / p["uz"] - 1) * 100,
+        "ΔN Ausmitte [%]": (p["be"] / p["ue"] - 1) * 100})
     f1, f1p = "{:.1f}", "{:+.1f}"
     return t.style.format({c: (f1p if "%" in c else f1) for c in t.columns if c != "Querschnitt"},
                           decimal=",", na_rep="–")
@@ -238,7 +238,7 @@ def uebersicht(df):
     wahl = st.segmented_control("Lastfall", ["zentrisch", "mit Ausmitte"], default="zentrisch",
                                 key="vg_lastfall")
     ch = _balken_lastfall(p, wahl == "mit Ausmitte")
-    st.markdown("#### Tragfähigkeit unbewehrt und bewehrt")
+    st.markdown("#### Zuwachs durch die Bewehrung")
     if ch is None:
         st.info("Für diesen Lastfall gibt es keine Fälle in der Tabelle.")
     else:
@@ -250,6 +250,8 @@ def uebersicht(df):
         st.altair_chart(ch2, width="stretch")
     st.markdown("#### Zahlen (N_Rd in kN)")
     st.dataframe(_zahlen(p), hide_index=True, width="stretch")
+    st.caption("Abnahme: Verlust durch die Ausmitte gegenüber zentrisch. "
+               "ΔN: Zuwachs der bewehrten gegenüber der unbewehrten Stütze.")
     saetze = _querschnitt_statt_bewehrung(p)
     if saetze:
         st.markdown("#### Querschnitt statt Bewehrung")

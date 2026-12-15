@@ -209,7 +209,7 @@ with st.sidebar:
     if modus == "auto":
         d1 = 0.0
 
-top_bew, top_unb, top_vg = st.tabs(["Bewehrte Stütze", "Unbewehrte Stütze", "Vergleich bewehrt ↔ unbewehrt"])
+top_bew, top_unb, top_vg = st.tabs(["Bewehrte Stütze", "Unbewehrte Stütze", "Vergleich"])
 
 with top_bew:
     st.markdown("Bewehrte Stütze: Nennkrümmungsverfahren (Anhang O.7)")
