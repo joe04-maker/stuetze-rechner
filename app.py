@@ -428,12 +428,11 @@ div[data-testid="stTabs"] div[data-testid="stTabs"] [role="tab"] p { font-size: 
 div[data-testid="stTabs"] div[data-testid="stTabs"] [role="tab"][aria-selected="true"] { background: none; }
 </style>""", unsafe_allow_html=True)
 
-t_bew, t_unb, t_vg, t_mb = st.tabs(["🟥 Bewehrte Stütze", "🟦 Unbewehrte Stütze", "⚖️ Vergleich", "✔️ Kontrolle mit mb"])
+t_bew, t_unb, t_vg = st.tabs(["🟥 Bewehrte Stütze", "🟦 Unbewehrte Stütze", "⚖️ Vergleich"])
 with t_bew:
     seite_bewehrt()
 with t_unb:
     seite_unbewehrt()
 with t_vg:
     seite_vergleich()
-with t_mb:
-    seite_mb()
+
