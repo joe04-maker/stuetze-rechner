@@ -80,14 +80,18 @@ def last_text(nk_kn, b_cm, h_cm, kreis=False):
     """Zeile zur Last für das PDF (HTML)."""
     s = (f"Last: N<sub>k</sub> = {nk.fmt(nk_kn, 2)} kN → N<sub>Ed</sub> = 1,5 · N<sub>k</sub>")
     if mit_g:
-        s += f" + 1,35 · G<sub>k</sub> (G<sub>k</sub> = {nk.fmt(eigenlast(b_cm, h_cm, l0, kreis), 2)} kN)"
-    return s + f" = {nk.fmt(ned(nk_kn, b_cm, h_cm, l0, kreis), 2)} kN"
+        s += f" + 1,35 · G<sub>k</sub> (G<sub>k</sub> = {nk.fmt(eigenlast(b_cm, h_cm, l_sys, kreis), 2)} kN)"
+    return s + f" = {nk.fmt(ned(nk_kn, b_cm, h_cm, l_sys, kreis), 2)} kN"
 
 
 def pdf_notizen(bewehrt, extra=(), n_st=None):
     """Randbedingungen aus der Seitenleiste für den Kopf des PDF (HTML-Zeilen). n_st: Stabanzahl, falls abweichend."""
-    z = [f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
-         f"Kriechzahl φ<sub>eff,b</sub> = {nk.fmt(phi, 2)}"]
+    if system == 2:
+        geo = f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m"
+    else:
+        geo = (f"Eulerfall {system} ({nk.EULER[system]['lager']}), l = {nk.fmt(l_sys, 2)} m, "
+               f"l<sub>0</sub> = {nk.fmt(l0, 2)} m")
+    z = [f"{geo} · Beton {ub.fck_klasse(fck)} · Kriechzahl φ<sub>eff,b</sub> = {nk.fmt(phi, 2)}"]
     if bewehrt:
         bew = f"{int(n_st or n)} Ø{int(dl)} vorgegeben" if modus == "fix" else "vom Programm bemessen"
         z.append(f"Bewehrung: {bew} · Bügel Ø{int(bue)} · Nennbetondeckung c<sub>nom</sub> = {nk.fmt(c, 0)} mm")
@@ -96,13 +100,13 @@ def pdf_notizen(bewehrt, extra=(), n_st=None):
 
 def basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck=None):
     return dict(l0_m=l0, fck=fck, e0_cm=0.0, phi_ef=phi, c_nom_mm=c, d_bue_mm=float(bue),
-                modus=modus, d_l=int(dl), n_st=int(n), d1_mm=d1 or None, deck=deck, c_r=float(c_kr))
+                modus=modus, d_l=int(dl), n_st=int(n), d1_mm=d1 or None, deck=deck, c_r=float(c_kr), system=system)
 
 
 def _varianten_zeilen(text):
     """Variantenzeilen 'b h N_k [fck [e0]]' -> Liste (Zeile, [Werte]) oder (Zeile, Fehlertext)."""
     out = []
-    for z in zeilen_ned(text, l0).splitlines():
+    for z in zeilen_ned(text, l_sys).splitlines():
         z = z.strip()
         if not z or z.startswith("#"):
             continue
@@ -185,6 +189,7 @@ def teile_alle_unbewehrt(text):
                 raise ValueError(t)
             r = ub.rechne_unbewehrt(ub._zahl(t[0]), ub._zahl(t[1]), l0, ub._zahl(t[3]) if len(t) >= 4 else fck,
                                     ub._zahl(t[4]) if len(t) == 5 else 0.0, ub._zahl(t[2]), phi_ef=phi)
+            r["system"] = system
             teile.append(f"<h3>Variante {nr}: {nk.fmt(r['b'], 0)} × {nk.fmt(r['h'], 0)} cm, "
                          f"e<sub>0</sub> = {nk.fmt(r['e0'], 1)} cm</h3>")
             if abb is not None:
@@ -203,7 +208,7 @@ _BEW_NW = "Nachweis: Bewehrung vorgeben"
 _EXPO = [nk.MANUELL] + list(nk.EXPO_KLASSEN)
 STANDARD = {
     # gemeinsam (Seitenleiste)
-    "e_mit_g": False, "e_l0": 2.90, "e_fck": 25, "e_phi": 2.0, "e_c_kr": 8,
+    "e_mit_g": False, "e_system": 2, "e_l0": 2.90, "e_fck": 25, "e_phi": 2.0, "e_c_kr": 8,
     # Bewehrung und Betondeckung
     "e_modus": _BEW_NW, "e_bue": 8, "e_dl": nk.STAB_D[0], "e_n": nk.STAB_N[0], "e_d1": 0.0,
     "e_expo": _EXPO[2], "e_verfahren": nk.VERFAHREN[0], "e_erc": nk.ERC_KLASSEN[4], "e_skl": nk.S_KLASSEN[3],
@@ -217,17 +222,31 @@ for _k, _v in STANDARD.items():          # setzt Startwerte und verhindert das L
 
 modus = bue = dl = n = c = d1 = deck = None   # werden von bewehrung_eingaben() gesetzt
 
+
+def _system_gewechselt():
+    """Beim Wechsel des Systems c vorbelegen: Kragstütze (nicht ausgesteift) c = 10, sonst c = 8."""
+    st.session_state["e_c_kr"] = 10 if st.session_state.get("e_system") == 1 else 8
+
 with st.sidebar:
     st.header("Gemeinsame Eingaben")
     st.caption("Gelten für alle Tabs.")
-    l0 = st.number_input("Knicklänge l0 (m)", min_value=0.1, max_value=20.0, step=0.05, format="%.2f", key="e_l0")
+    system = st.selectbox(
+        "Statisches System", [1, 2, 3, 4], key="e_system", on_change=_system_gewechselt,
+        format_func=lambda v: f"Eulerfall {v}: {nk.EULER[v]['lager']} (β = {str(nk.EULER[v]['beta']).replace('.', ',')})",
+        help="Die Last greift mit der Ausmitte e₀ am Stützenkopf an. Eulerfall 1: Moment über die Höhe konstant, "
+             "maßgebend an der Einspannung. Eulerfall 3 und 4: am eingespannten Fuß −0,5·N·e₀ "
+             "(Übertragungsfaktor 0,5), M_Ed nach Gl. (O.13).")
+    l_sys = st.number_input("Stützenlänge l (m)", min_value=0.1, max_value=20.0, step=0.05, format="%.2f", key="e_l0")
+    l0 = nk.EULER[system]["beta"] * l_sys
+    st.caption(f"Knicklänge l₀ = β·l = {str(nk.EULER[system]['beta']).replace('.', ',')} · "
+               f"{l_sys:.2f} = {l0:.2f} m".replace(".", ",").replace("β·l", "β·l"))
     fck = st.selectbox("f_ck (N/mm²)", nk.FCK_OPTIONEN, key="e_fck")
     phi = st.number_input("Kriechzahl φ_eff,b (-)", min_value=0.0, max_value=5.0, step=0.1, key="e_phi")
     c_kr = st.selectbox("Krümmungsbeiwert c (bewehrte Stütze)", [8, 10], key="e_c_kr",
-                        format_func=lambda v: "8 – ausgesteift, O.7.2(4)" if v == 8 else "10 – ≈ π²",
+                        format_func=lambda v: "8 – ausgesteift, O.7.2(4)" if v == 8 else "10 – nicht ausgesteift",
                         help="e₂ = (1/r)·l₀²/c. Nach DIN EN 1992-1-1:2025-09, O.7.2(4) gilt für ausgesteifte "
-                             "Stützen c = 8.")
-    mit_g = st.checkbox("Eigenlast der Stütze berücksichtigen (G_k = b·h·l₀·25 kN/m³)", key="e_mit_g")
+                             "Stützen c = 8, für nicht ausgesteifte (Kragstütze) darf c = 10 angesetzt werden.")
+    mit_g = st.checkbox("Eigenlast der Stütze berücksichtigen (G_k = A_c·l·25 kN/m³)", key="e_mit_g")
     st.caption("Eingegeben wird die charakteristische Normalkraft N_k; N_Ed = 1,5·N_k (+ 1,35·G_k).")
 
 
@@ -340,11 +359,11 @@ def seite_bewehrt():
                 kw["e0_cm"] = e0
                 if kreis:
                     kw["form"] = "kreis"
-                G = eigenlast(b, h, l0, kreis)
-                g_formel = f"π·{h:g}²/4·{l0:g}·25" if kreis else f"{b:g}·{h:g}·{l0:g}·25"
+                G = eigenlast(b, h, l_sys, kreis)
+                g_formel = f"π·{h:g}²/4·{l_sys:g}·25" if kreis else f"{b:g}·{h:g}·{l_sys:g}·25"
                 st.caption(f"N_Ed = 1,5 · {N:g}" + (f" + 1,35 · {G:.2f} (G_k = {g_formel})" if mit_g else "")
-                           + f" = {ned(N, b, h, l0, kreis):.2f} kN")
-                E = nk.berechne(b, h, N_Ed_kN=ned(N, b, h, l0, kreis), **kw)
+                           + f" = {ned(N, b, h, l_sys, kreis):.2f} kN")
+                E = nk.berechne(b, h, N_Ed_kN=ned(N, b, h, l_sys, kreis), **kw)
                 ausg = nk.ausgabe(E)
                 datei = f"bewehrte_stuetze_D{h:g}.pdf" if kreis else f"bewehrte_stuetze_{b:g}x{h:g}.pdf"
                 pdf_knopf(lambda: pdf_export.pdf_bericht(
@@ -368,7 +387,7 @@ def seite_bewehrt():
         text = varianten_eingabe(_start([(20, 20, 381.5, 0), (20, 20, 297.2, 2), (25, 25, 620.4, 0),
                                          (25, 25, 501.4, 2.5), (30, 30, 888.2, 0), (30, 30, 722.8, 3)]), "bew_var")
         if st.button("Varianten rechnen 📋"):
-            v_html = nk.varianten_html(zeilen_ned(text, l0), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
+            v_html = nk.varianten_html(zeilen_ned(text, l_sys), basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck))
             pdf_knopf(lambda: pdf_export.pdf_bericht(
                 "Varianten – bewehrte Stützen", UNTERTITEL, [v_html],
                 pdf_notizen(True),
@@ -394,7 +413,8 @@ def seite_unbewehrt():
         st.caption(f"Aus der Seitenleiste: l₀ = {nk.fmt(l0, 2)} m, Beton {ub.fck_klasse(fck)}, φ_eff,b = {nk.fmt(phi, 2)}")
         if st.button("Berechnen 🚀", type="primary", key="ub_run"):
             try:
-                ub_r = ub.rechne_unbewehrt(ub_b, ub_h, l0, fck, ub_e0, ned(ub_N, ub_b, ub_h, l0), phi_ef=phi)
+                ub_r = ub.rechne_unbewehrt(ub_b, ub_h, l0, fck, ub_e0, ned(ub_N, ub_b, ub_h, l_sys), phi_ef=phi)
+                ub_r["system"] = system
                 ub_ausg = ub.ausgabe_unbewehrt(ub_r)
                 pdf_knopf(lambda: pdf_export.pdf_bericht(
                     "Unbewehrte Stütze", "DIN EN 1992-1-1:2025-09, Abschnitt 14.4.5.2",
@@ -410,7 +430,7 @@ def seite_unbewehrt():
         ub_text = varianten_eingabe(_start([(20, 20, 188.0, 0), (20, 20, 118.5, 2), (25, 25, 341.8, 0),
                                             (25, 25, 227.9, 2.5), (30, 30, 537.7, 0), (30, 30, 372.3, 3)]), "ub_var")
         if st.button("Varianten rechnen 📋", key="ub_var_btn"):
-            ub_v_html = ub.varianten_unbewehrt(zeilen_ned(ub_text, l0), l0, fck, phi_ef=phi)
+            ub_v_html = ub.varianten_unbewehrt(zeilen_ned(ub_text, l_sys), l0, fck, phi_ef=phi)
             pdf_knopf(lambda: pdf_export.pdf_bericht(
                 "Varianten – unbewehrte Stützen", "DIN EN 1992-1-1:2025-09, Abschnitt 14.4.5.2", [ub_v_html],
                 pdf_notizen(False),
@@ -427,7 +447,7 @@ def seite_unbewehrt():
 
 def seite_vergleich():
     bewehrung_zeile(hinweis=True)
-    vergleich.seite(l0, fck, phi, c, bue, int(dl), int(n), d1, c_kr=float(c_kr))
+    vergleich.seite(l0, fck, phi, c, bue, int(dl), int(n), d1, c_kr=float(c_kr), system=system)
 
 
 def seite_mb():

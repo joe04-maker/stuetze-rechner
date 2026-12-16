@@ -236,16 +236,20 @@ def _daten_bew(E):
     S, k = E.S, E.kru
     stab = dict(n=E.n_st, d=E.d_l, bue=E.d_bue, d1=S.d1) if (E.n_st and E.d_l) else None
     hinweis = "" if k.theorie2 else "Theorie II. Ordnung nicht nötig ($\\lambda \\leq \\lambda_{lim}$)"
+    system = getattr(S, "system", 2)
     return dict(b=S.b, h=S.h, l0=S.l0, N=E.N_Ed / 1e3, e0=S.e0, e_i=k.e_i, e_fuss=k.e_fuss, e_kopf=k.e_kopf,
-                e2=k.e2, xi=k.xi_krit, stab=stab, hinweis=hinweis, kreis=getattr(S, "kreis", False))
+                e2=k.e2, xi=k.xi_krit, stab=stab, hinweis=hinweis, kreis=getattr(S, "kreis", False),
+                system=system, L=S.l0 / nk.EULER[system]["beta"])
 
 
 def _daten_unb(r):
     # Abschnitt 14.4.5.2: e_tot = e0 + e_i wird über die ganze Stützenhöhe konstant angesetzt (Theorie II. Ordnung steckt in Φ)
     e_i = r["l0"] * 1000.0 / 400.0
+    system = r.get("system", 2)
     return dict(b=r["b"] * 10.0, h=r["h"] * 10.0, l0=r["l0"] * 1000.0, N=r["N_Ed"], e0=r["e0"] * 10.0, e_i=e_i,
                 e_fuss=r["e0"] * 10.0 + e_i, e_kopf=r["e0"] * 10.0 + e_i, e2=0.0, xi=1.0, stab=None,
-                hinweis="Theorie II. Ordnung: im Beiwert $\\Phi$ erfasst")
+                hinweis="Theorie II. Ordnung: im Beiwert $\\Phi$ erfasst",
+                system=system, L=r["l0"] * 1000.0 / nk.EULER[system]["beta"])
 
 
 def _krit_xi(d):
@@ -257,12 +261,21 @@ def _krit_xi(d):
 def _krit_linie(ax, d, x0, x1):
     xk = _krit_xi(d)
     if xk is not None:
-        ax.plot([x0, x1], [xk * d["l0"] / 1000.0] * 2, color=TINTE, lw=0.9, ls=(0, (5, 3)), zorder=2)
+        ax.plot([x0, x1], [xk * d.get("L", d["l0"]) / 1000.0] * 2, color=TINTE, lw=0.9, ls=(0, (5, 3)), zorder=2)
 
 
 # ---- System ------------------------------------------------------------------------------------------------------
+def _einspannung(ax, y, u, oben=False):
+    """Eingespanntes Lager: dicke Linie mit Schraffur (unten) bzw. darüber (oben)."""
+    s = 1.0 if oben else -1.0
+    ax.plot([-0.9 * u, 0.9 * u], [y, y], color=TINTE, lw=1.6, zorder=4)
+    for xh in np.linspace(-0.7 * u, 0.9 * u, 6):
+        ax.plot([xh, xh - 0.3 * u], [y, y + s * 0.35 * u], color=TINTE, lw=0.7)
+
+
 def _system(ax, d, ymin, ymax, w, h):
-    L = d["l0"] / 1000.0
+    system = d.get("system", 2)
+    L = d.get("L", d["l0"]) / 1000.0
     u = 0.1 * L
     e0 = d["e0"]
     ax.set_ylim(ymin, ymax)
@@ -271,18 +284,28 @@ def _system(ax, d, ymin, ymax, w, h):
     ax.set_xlim(xc - xr / 2.0, xc + xr / 2.0)
     # Stütze
     ax.plot([0, 0], [0, L], color=TINTE, lw=3.2, solid_capstyle="butt", zorder=3)
-    # Fuß: Festlager
-    ax.add_patch(Polygon([(0, 0), (-0.45 * u, -0.8 * u), (0.45 * u, -0.8 * u)], closed=True,
-                         fc="white", ec=TINTE, lw=1.1, zorder=4))
-    ax.plot([-0.9 * u, 0.9 * u], [-0.8 * u, -0.8 * u], color=TINTE, lw=1.1)
-    for xh in np.linspace(-0.7 * u, 0.9 * u, 6):
-        ax.plot([xh, xh - 0.3 * u], [-0.8 * u, -1.15 * u], color=TINTE, lw=0.7)
-    ax.add_patch(Circle((0, 0), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
-    # Kopf: Gelenk und seitlich gehaltenes Loslager (Dreieck mit Auflagerlinie, wie in der Skizze der Euler-Fälle)
-    ax.add_patch(Circle((0, L), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
-    ax.add_patch(Polygon([(0.14 * u, L), (0.95 * u, L + 0.45 * u), (0.95 * u, L - 0.45 * u)], closed=True,
-                         fc="white", ec=TINTE, lw=1.1, zorder=4))
-    ax.plot([1.25 * u, 1.25 * u], [L - 0.8 * u, L + 0.8 * u], color=TINTE, lw=1.3)
+    if system == 2:
+        # Fuß: Festlager
+        ax.add_patch(Polygon([(0, 0), (-0.45 * u, -0.8 * u), (0.45 * u, -0.8 * u)], closed=True,
+                             fc="white", ec=TINTE, lw=1.1, zorder=4))
+        ax.plot([-0.9 * u, 0.9 * u], [-0.8 * u, -0.8 * u], color=TINTE, lw=1.1)
+        for xh in np.linspace(-0.7 * u, 0.9 * u, 6):
+            ax.plot([xh, xh - 0.3 * u], [-0.8 * u, -1.15 * u], color=TINTE, lw=0.7)
+        ax.add_patch(Circle((0, 0), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
+    else:
+        _einspannung(ax, 0.0, u)                          # Fuß eingespannt
+    if system in (2, 3):
+        # Kopf: Gelenk und seitlich gehaltenes Loslager (Dreieck mit Auflagerlinie, wie in der Skizze der Euler-Fälle)
+        ax.add_patch(Circle((0, L), 0.14 * u, fc="white", ec=TINTE, lw=1.0, zorder=5))
+        ax.add_patch(Polygon([(0.14 * u, L), (0.95 * u, L + 0.45 * u), (0.95 * u, L - 0.45 * u)], closed=True,
+                             fc="white", ec=TINTE, lw=1.1, zorder=4))
+        ax.plot([1.25 * u, 1.25 * u], [L - 0.8 * u, L + 0.8 * u], color=TINTE, lw=1.3)
+    elif system == 4:
+        # Kopf: verdrehungsfrei eingespannt, seitlich gehalten (Einspannung neben der Stütze)
+        ax.add_patch(Rectangle((0.0, L - 0.25 * u), 1.25 * u, 0.5 * u, fc=GRAU, ec=TINTE, lw=1.0, zorder=4))
+        ax.plot([1.25 * u, 1.25 * u], [L - 0.8 * u, L + 0.8 * u], color=TINTE, lw=1.6)
+        for yh in np.linspace(L - 0.7 * u, L + 0.8 * u, 6):
+            ax.plot([1.25 * u, 1.6 * u], [yh, yh - 0.3 * u], color=TINTE, lw=0.7)
     # Last mit Ausmitte
     xn = -1.5 * u if e0 > 0 else 0.0
     ax.plot([min(xn, 0.0) - 0.35 * u, 0.35 * u], [L + 0.2 * u, L + 0.2 * u], color=TINTE, lw=2.2, solid_capstyle="butt")
@@ -308,17 +331,24 @@ def _system(ax, d, ymin, ymax, w, h):
     _pf(ax, (xl, 0), (xl, L))
     for y in (0.0, L):
         ax.plot([xl - 0.15 * u, xl + 0.15 * u], [y, y], color=TINTE, lw=0.8)
-    ax.text(xl - 0.35 * u, L / 2.0, f"$l_0$ = {K(L, 2)} m", rotation=90, ha="center", va="center", fontsize=_FS + 0.5)
+    sy = nk.EULER[system]
+    if system == 2:
+        ax.text(xl - 0.35 * u, L / 2.0, f"$l_0$ = {K(L, 2)} m", rotation=90, ha="center", va="center",
+                fontsize=_FS + 0.5)
+        unter = "Eulerfall 2\nbeidseitig gelenkig gelagert"
+    else:
+        ax.text(xl - 0.35 * u, L / 2.0, f"$l$ = {K(L, 2)} m", rotation=90, ha="center", va="center",
+                fontsize=_FS + 0.5)
+        unter = f"Eulerfall {system}, {sy['lager']}\n$l_0$ = {K(sy['beta'], 1)}$\\cdot l$ = {K(d['l0'] / 1000.0, 2)} m"
     # Imperfektion
-    ax.text(xc, -1.5 * u, "Eulerfall 2\nbeidseitig gelenkig gelagert", ha="center", va="top", fontsize=_FS,
-            color=TINTE, linespacing=1.3)
+    ax.text(xc, -1.5 * u, unter, ha="center", va="top", fontsize=_FS, color=TINTE, linespacing=1.3)
     ax.text(xc, -3.1 * u, f"Imperfektion\n$e_i$ = $l_0$/400 = {K(d['e_i'], 2)} mm", ha="center", va="top",
             fontsize=_FS, color=GRAU, linespacing=1.3)
 
 
 # ---- Normalkraft -------------------------------------------------------------------------------------------------
 def _nlinie(ax, d, ymin, ymax):
-    L = d["l0"] / 1000.0
+    L = d.get("L", d["l0"]) / 1000.0
     ax.set_ylim(ymin, ymax)
     ax.set_xlim(-0.12, 1.0)
     ax.add_patch(Rectangle((0, 0), 0.78, L, fc=F_N, ec=C_N, lw=1.2))
@@ -331,16 +361,21 @@ def _nlinie(ax, d, ymin, ymax):
 
 # ---- Momente -----------------------------------------------------------------------------------------------------
 def _mlinie(ax, d, ymin, ymax):
-    L = d["l0"] / 1000.0
+    system = d.get("system", 2)
+    L = d.get("L", d["l0"]) / 1000.0
     N, e2, xik, ef, ek = d["N"], d["e2"], d["xi"], d["e_fuss"], d["e_kopf"]
     ys = np.linspace(0.0, L, 161)
     xi = ys / L
     m0 = N * (ef + (ek - ef) * xi) / 1e3
-    m2 = N * e2 * np.sin(np.pi * xi) / 1e3
+    if system == 2:
+        m2 = N * e2 * np.sin(np.pi * xi) / 1e3
+    else:
+        m2 = N * e2 * np.array([nk.m2_form(system, float(x)) for x in xi]) / 1e3
     mt = m0 + m2
-    xm = float(mt.max()) or 1.0
+    xm = float(np.abs(mt).max()) or 1.0
+    xneg = float(min(mt.min(), m0.min(), 0.0))
     ax.set_ylim(ymin, ymax)
-    ax.set_xlim(-0.06 * xm, 2.3 * xm)
+    ax.set_xlim(min(-0.06 * xm, 1.25 * xneg), 2.3 * xm)
     ax.fill_betweenx(ys, 0, m0, color=F_M0, lw=0)
     if e2 > 1e-9:
         ax.fill_betweenx(ys, m0, mt, color=F_M2, lw=0)
@@ -352,7 +387,11 @@ def _mlinie(ax, d, ymin, ymax):
 
     def werte(x):
         a = N * (ef + (ek - ef) * x) / 1e3
-        b = N * e2 * math.sin(math.pi * x) / 1e3
+        if system in (3, 4) and x == 0.0:          # Fuß: Imperfektion zur anderen Seite (Gl. O.13)
+            a -= N * 2.0 * d["e_i"] / 1e3
+        b = N * e2 * (math.sin(math.pi * x) if system == 2 else nk.m2_form(system, x)) / 1e3
+        if system in (3, 4) and x == 1.0:          # Kopf: M02 ohne M2 (Gl. O.13)
+            b = 0.0
         return a, b
 
     xk = _krit_xi(d)
@@ -362,14 +401,26 @@ def _mlinie(ax, d, ymin, ymax):
     def marke(x, text, farbe=TINTE):
         a, b = werte(x)
         ax.plot([a + b], [x * L], "o", color=farbe, ms=3.5, zorder=6)
-        ax.text(a + b + 0.07 * xm, x * L, text, ha="left", va="center", fontsize=_FS, linespacing=1.35, color=farbe)
+        x_linie = N * (ef + (ek - ef) * x) / 1e3          # Lage der gezeichneten Linie M0Ed (Text rechts davon)
+        ax.text(max(a + b, 0.0, x_linie) + 0.07 * xm, x * L, text, ha="left", va="center", fontsize=_FS,
+                linespacing=1.35, color=farbe)
 
     def nur_m0(x):
+        if system in (3, 4) and x == 0.0:
+            a, b = werte(x)
+            if e2 > 1e-9:
+                return f"$|M_{{01}} - 0{{,}}5 M_2 - 2 N e_i|$\n= {K(abs(a + b), 2)} kNm"
+            return f"$|M_{{01}} - 2 N e_i|$ = {K(abs(a), 2)} kNm"
+        if system in (3, 4) and x == 1.0:
+            return f"$M_{{02}}$ = {K(werte(x)[0], 2)} kNm"
         return f"$M_{{0Ed}}$ = {K(werte(x)[0], 2)} kNm"
 
     def mit_m2(x):
         a, b = werte(x)
-        return f"$M_{{Ed}}$ = {K(a + b, 2)} kNm\n($M_{{0Ed}}$ {K(a, 2)} + $M_2$ {K(b, 2)})"
+        if system in (3, 4) and x in (0.0, 1.0):
+            return nur_m0(x)
+        zeichen = "+" if b >= 0 else MINUS
+        return f"$M_{{Ed}}$ = {K(a + b, 2)} kNm\n($M_{{0Ed}}$ {K(a, 2)} {zeichen} $M_2$ {K(abs(b), 2)})"
 
     if e2 > 1e-9:
         if xik >= 0.88:
@@ -507,7 +558,7 @@ def _querschnitt(ax, d, w, h):
 
 # ---- Gesamtbild --------------------------------------------------------------------------------------------------
 def _fig_system(d):
-    L = d["l0"] / 1000.0
+    L = d.get("L", d["l0"]) / 1000.0
     u = 0.1 * L
     ymin, ymax = -4.5 * u, L + 3.3 * u
     W = [1.35, 0.95, 2.5, 2.1]

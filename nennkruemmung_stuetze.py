@@ -36,6 +36,34 @@ EPS_CU = 0.0035
 N_STREIFEN = 200      # Betonstreifen für die Integration
 K_ASMIN = 0.15        # A_s,min = 0,15·N_Ed/f_yd   (NA 9.5.2(2), Gl. 9.12DE)
 AUSN_MAX = 100.01     # Nachweis erfüllt, solange die auf 2 Stellen gerundete Ausnutzung <= 100,01 % ist
+# Statische Systeme (Eulerfälle). β: Knicklängenbeiwert l0 = β·l; psi = e0,Fuß/e0,Kopf bei Lasteinleitung am Kopf
+# (Fall 1: Moment über die Höhe konstant; Fall 3 und 4: Übertragung −0,5 an den eingespannten Fuß).
+EULER = {
+    1: dict(beta=2.0, name="Kragstütze", lager="unten eingespannt, oben frei", psi=1.0, ausgesteift=False),
+    2: dict(beta=1.0, name="Pendelstütze", lager="beidseitig gelenkig gelagert", psi=0.0, ausgesteift=True),
+    3: dict(beta=0.7, name="einseitig eingespannte Stütze", lager="unten eingespannt, oben gelenkig", psi=-0.5,
+            ausgesteift=True),
+    4: dict(beta=0.5, name="beidseitig eingespannte Stütze", lager="beidseitig eingespannt", psi=-0.5,
+            ausgesteift=True),
+}
+
+
+def m2_form(system, xi):
+    """Verlauf von M2 über die Stützenhöhe, bezogen auf N·e2 (ξ = x/l, 0 = Fuß, 1 = Kopf).
+    Fall 1: größtes M2 an der Einspannung; Fall 2: Sinus;
+    Fall 3: Wendepunkt bei 0,3·l, Größtwert bei 0,65·l, gelenkiger Kopf 0, eingespannter Fuß −0,5 (Bild O.1);
+    Fall 4: Verlauf nach Bild O.1 b) (Mitte 1, eingespannte Enden −0,5)."""
+    if system == 1:
+        return math.cos(math.pi * xi / 2.0)
+    if system == 2:
+        return math.sin(math.pi * xi)
+    if system == 3:
+        if xi >= 0.3:
+            return math.sin(math.pi * (xi - 0.3) / 0.7)
+        return -0.5 * math.sin(0.5 * math.pi * (0.3 - xi) / 0.3)
+    return 0.25 - 0.75 * math.cos(2.0 * math.pi * xi)
+
+
 STAB_D = (12, 14, 16, 20, 25, 28)       # Ø_min = 12 mm (NA)
 STAB_N = (4, 6, 8, 10, 12)              # gerade Anzahl, mind. 4 (je Ecke 1 Stab)
 N_MIN_KREIS = 6                          # Kreisquerschnitt: mindestens 6 Stäbe (NA)
@@ -161,6 +189,7 @@ class Stuetze:
     c_r: float = 0.0          # Krümmungsbeiwert c; 0 = Standard (2025: 8, ausgesteift; 2011: 10)
     form: str = "rechteck"    # "rechteck" oder "kreis" (Kreis: b = h = D)
     n_kreis: int = 6          # Kreis: Anzahl der Stäbe, gleichmäßig auf dem Umfang
+    system: int = 2           # Eulerfall 1–4 (siehe EULER); l0 = β·l
 
     def __post_init__(self):
         if min(self.b, self.h, self.l0) <= 0:
@@ -170,6 +199,8 @@ class Stuetze:
                              "(Parabel-Rechteck-Diagramm gilt bis C50/60).")
         if self.e0 < 0 or self.phi_ef < 0:
             raise ValueError("e0 und φ_eff,b dürfen nicht negativ sein.")
+        if self.system not in EULER:
+            raise ValueError("System: Eulerfall 1 bis 4.")
         if self.form == "kreis" and abs(self.b - self.h) > 1e-9:
             raise ValueError("Kreisquerschnitt: b = h = D.")
         if not (0 < self.d1 < self.h / 2):
@@ -187,6 +218,11 @@ class Stuetze:
     @property
     def kreis(self):
         return self.form == "kreis"
+
+    @property
+    def l(self):
+        """Stützenlänge l = l0/β [mm]."""
+        return self.l0 / EULER[self.system]["beta"]
 
     @property
     def Ac(self):
@@ -320,6 +356,7 @@ class Kruemmung:
     e0_krit: float = 0.0      # Ausmitte I. Ordnung am kritischen Schnitt [mm]
     e2_krit: float = 0.0      # Zusatzausmitte am kritischen Schnitt [mm]
     e_tot: float = 0.0        # = e0_krit + e2_krit  (maßgebend für M_Ed = N·e_tot)
+    terme: tuple = ()         # Fall 3/4: (M0Ed+M2; M02; |M01 − 0,5·M2 − 2·N·e_i|) als Ausmitten [mm], Gl. (O.13)
 
 
 def _kritischer_schnitt(e_fuss, e_kopf, e2):
@@ -333,8 +370,28 @@ def _kritischer_schnitt(e_fuss, e_kopf, e2):
 
 
 def c_wert(S):
-    """Krümmungsbeiwert c: eingegebener Wert oder Standard (2025: 8; 2011: 10)."""
-    return float(S.c_r) if S.c_r else (10.0 if S.ausgabe == "2011" else 8.0)
+    """Krümmungsbeiwert c: eingegebener Wert oder Standard (2025: 8 ausgesteift, 10 nicht ausgesteift; 2011: 10)."""
+    if S.c_r:
+        return float(S.c_r)
+    if S.ausgabe == "2011" or not EULER[S.system]["ausgesteift"]:
+        return 10.0
+    return 8.0
+
+
+def _max_verlauf(e_fuss, e_kopf, e2, system, n=400):
+    """Größtes g(ξ) = e_fuss + (e_kopf − e_fuss)·ξ + e2·m2(ξ) über ξ ∈ [0; 1] (Raster + Verfeinerung)."""
+    def g(x):
+        return e_fuss + (e_kopf - e_fuss) * x + e2 * m2_form(system, x)
+    best = max((g(j / n), j / n) for j in range(n + 1))
+    a, b = max(0.0, best[1] - 1.0 / n), min(1.0, best[1] + 1.0 / n)
+    for _ in range(60):                                       # Goldener Schnitt im Nachbarbereich
+        m1, m2 = a + 0.382 * (b - a), a + 0.618 * (b - a)
+        if g(m1) < g(m2):
+            a = m1
+        else:
+            b = m2
+    xm = 0.5 * (a + b)
+    return max(best, (g(xm), xm))
 
 
 def nennkruemmung(S, As, N):
@@ -354,10 +411,14 @@ def nennkruemmung(S, As, N):
     e_i = S.l0 / 400.0                                       # = θ_i · l0/2, θ_i = 1/200
     e_min = max(S.h / 30.0, 20.0)
     e_kopf = S.e0 + e_i
-    e_fuss = e_i                                             # Fuß: nur Imperfektion
+    if S.system == 1:
+        e_fuss = S.e0 + e_i                                  # Kragstütze: Moment aus e0 über die Höhe konstant
+    else:
+        e_fuss = EULER[S.system]["psi"] * S.e0 + e_i         # Fall 2: nur Imperfektion; Fall 3/4: −0,5·e0 + e_i
     if S.mit_emin:
         e_kopf = max(e_kopf, e_min)
-        e_fuss = max(e_fuss, e_min)
+        if S.system in (1, 2):
+            e_fuss = max(e_fuss, e_min)
 
     k = Kruemmung(n=n, omega=omega, lam=lam, lam_lim=lam_lim, theorie2=lam > lam_lim,
                   e_i=e_i, e_min=e_min, e_kopf=e_kopf, e_fuss=e_fuss, abc=abc)
@@ -380,11 +441,33 @@ def nennkruemmung(S, As, N):
         k.c_r = c_wert(S)                                    # 2025 O.7.2(4): ausgesteift → c = 8
         k.e2 = k.inv_r * S.l0 ** 2 / k.c_r
 
-    g, xi = _kritischer_schnitt(e_fuss, e_kopf, k.e2)
-    k.xi_krit = xi
-    k.e0_krit = e_fuss + (e_kopf - e_fuss) * xi
-    k.e2_krit = k.e2 * math.sin(math.pi * xi)
-    k.e_tot = g
+    if S.system == 2:
+        g, xi = _kritischer_schnitt(e_fuss, e_kopf, k.e2)
+        k.xi_krit = xi
+        k.e0_krit = e_fuss + (e_kopf - e_fuss) * xi
+        k.e2_krit = k.e2 * math.sin(math.pi * xi)
+        k.e_tot = g
+    elif S.system == 1:                                      # Kragstütze: maßgebend an der Einspannung (Fuß)
+        k.xi_krit = 0.0
+        k.e0_krit = e_fuss
+        k.e2_krit = k.e2
+        k.e_tot = e_fuss + k.e2
+    else:                                                    # Fall 3/4: Gl. (O.13) mit dem Verlauf nach Bild O.1
+        t1, xi1 = _max_verlauf(e_fuss, e_kopf, k.e2, S.system)
+        t2 = abs(e_kopf)
+        t3 = abs(e_fuss - 0.5 * k.e2 - 2.0 * e_i)
+        k.terme = (t1, t2, t3)
+        if t1 >= t2 and t1 >= t3:
+            k.xi_krit, k.e_tot = xi1, t1
+            k.e0_krit = e_fuss + (e_kopf - e_fuss) * xi1
+            k.e2_krit = k.e2 * m2_form(S.system, xi1) + 0.0
+        elif t3 >= t2:
+            k.xi_krit, k.e_tot = 0.0, t3
+            k.e0_krit = abs(e_fuss - 2.0 * e_i)
+            k.e2_krit = 0.5 * k.e2
+        else:
+            k.xi_krit, k.e_tot = 1.0, t2
+            k.e0_krit, k.e2_krit = e_kopf, 0.0
     return k
 
 
@@ -507,9 +590,9 @@ def _stab_kandidaten(b, c_nom, d_bue, As_min, As_max, kreis=False):
 
 def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
              mit_emin=False, modus="fix", d_l=12, n_st=4, d1_mm=None, deck=None, ausgabe="2025", c_r=0.0,
-             form="rechteck"):
+             form="rechteck", system=2):
     """modus 'fix': Bewehrung n_st Ø d_l vorgegeben.  modus 'auto': kleinste ausreichende Stabwahl.
-    e0_cm = Lastausmitte am Kopf (Pendelstütze, Fuß momentenfrei).
+    e0_cm = Lastausmitte am Kopf. system = Eulerfall 1–4 (l0_m ist die Knicklänge β·l).
     d1_mm = Achsabstand vom Rand (nur Modus 'fix'); None/0 = automatisch c_nom + Bügel-Ø + Stab-Ø/2.
             Im Modus 'auto' wird d1 immer aus c_nom und dem gewählten Stab-Ø berechnet.
     deck = dict(expo=..., verfahren=..., erc=..., sklasse=..., nd=..., dc_dev_fall=...): c_nom nach EC2 6.5 berechnen
@@ -523,7 +606,7 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
     b, h, l0 = b_cm * 10.0, h_cm * 10.0, l0_m * 1000.0
     N_Ed = N_Ed_kN * 1000.0
     base = dict(b=b, h=h, l0=l0, fck=float(fck), e0=e0_cm * 10.0,
-                phi_ef=phi_ef, mit_emin=mit_emin, ausgabe=ausgabe, c_r=c_r, form=form)
+                phi_ef=phi_ef, mit_emin=mit_emin, ausgabe=ausgabe, c_r=c_r, form=form, system=int(system))
     Ac_q = math.pi * h ** 2 / 4.0 if kreis else b * h
 
     fyd = FYK / GAMMA_S
@@ -708,9 +791,12 @@ def momente_entlang(S, N, k):
     xis.append(0.0)
     zeilen = []
     for xi in xis:
-        m0 = N * (k.e_fuss + (k.e_kopf - k.e_fuss) * xi) / 1e6
-        m2 = N * k.e2 * math.sin(math.pi * xi) / 1e6
-        zeilen.append((xi * S.l0 / 1000.0, m0, m2, m0 + m2))
+        e1 = k.e_fuss + (k.e_kopf - k.e_fuss) * xi
+        if S.system in (3, 4) and xi == 0.0:             # Fuß: Imperfektion zur anderen Seite (Gl. O.13, 3. Term)
+            e1 -= 2.0 * k.e_i
+        m0 = N * e1 / 1e6
+        m2 = N * k.e2 * m2_form(S.system, xi) / 1e6
+        zeilen.append((xi * S.l / 1000.0, m0, m2, m0 + m2))
     return zeilen
 
 
@@ -718,7 +804,7 @@ def momententabelle(S, N, k):
     kopf = ["x [m]", "M<sub>0Ed</sub> [kNm]", "M<sub>2</sub> [kNm]", "M<sub>Ed</sub> [kNm]"]
     werte = momente_entlang(S, N, k)
     zeilen = [[fmt(x), fmt(m0), fmt(m2), fmt(med)] for x, m0, m2, med in werte]
-    krit = max(range(len(werte)), key=lambda j: werte[j][3])        # Zeile mit dem größten M_Ed
+    krit = max(range(len(werte)), key=lambda j: abs(werte[j][3]))   # Zeile mit dem größten |M_Ed|
     hinweis = ('<div style="font-size:0.88em;color:#555;margin:-6px 0 10px 0;">'
                '<span style="background:#fff3cd;padding:1px 6px;border:1px solid #e6d28a;">Gelb</span> '
                '= kritischer Schnitt: Dort ist M<sub>Ed</sub> am größten, er ist maßgebend für den Nachweis '
@@ -820,6 +906,9 @@ def ausgabe(E):
     I("Bewehrung", f"{E.n_st} Ø{E.d_l}" + (" (auf dem Umfang verteilt)" if S.kreis else
                                            " (je Ecke 1 Stab)" if E.n_st == 4 else "")
       + f" → A<sub>s</sub> = {fmt(E.As_gew / 100, 3)} cm² (" + ("vorgegeben" if E.modus == "fix" else "bemessen: kleinste ausreichende Stabwahl") + ")")
+    sy = EULER[S.system]
+    I("System", f"Eulerfall {S.system}: {sy['name']} ({sy['lager']}), l = {fmt(S.l / 1000)} m, "
+                f"l<sub>0</sub> = {kz1(sy['beta'])}·l = {fmt(S.l0 / 1000)} m")
     I("N<sub>Ed</sub>", f"{fmt(N_Ed / 1000, 2)} kN")
     I("Lastausmitte e<sub>0</sub> (am Kopf)", f"{fmt(S.e0 / 10, 2)} cm = {fmt(S.e0, 1)} mm")
 
@@ -882,7 +971,8 @@ def ausgabe(E):
       "Theorie II. Ordnung nötig" if k.theorie2 else "Theorie I. Ordnung genügt")
 
     H("Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = "
-      + ("8, ausgesteift" if c_wert(S) == 8.0 else fmt(c_wert(S), 0)) + ")")
+      + ("8, ausgesteift" if c_wert(S) == 8.0 else
+         "10, nicht ausgesteift" if (c_wert(S) == 10.0 and S.system == 1) else fmt(c_wert(S), 0)) + ")")
     R("e<sub>i</sub> = l<sub>0</sub>/400", f"{kz(S.l0)} / 400", f"{fmt(k.e_i, 2)} mm")
     if S.mit_emin:
         R("e<sub>min</sub> = max(h/30; 20 mm), zusätzlich angesetzt", f"max({kz(S.h)}/30; 20)", f"{fmt(k.e_min, 2)} mm")
@@ -891,7 +981,14 @@ def ausgabe(E):
         R("e<sub>Fuß</sub> = max(e<sub>i</sub>; e<sub>min</sub>)", f"max({fmt(k.e_i, 2)}; {fmt(k.e_min, 2)})", f"{fmt(k.e_fuss, 2)} mm")
     else:
         R("e<sub>Kopf</sub> = e<sub>0</sub> + e<sub>i</sub>", f"{fmt(S.e0, 2)} + {fmt(k.e_i, 2)}", f"{fmt(k.e_kopf, 2)} mm")
-        I("e<sub>Fuß</sub> = e<sub>i</sub> (nur Imperfektion)", f"{fmt(k.e_fuss, 2)} mm")
+        if S.system == 1:
+            I("e<sub>Fuß</sub> = e<sub>0</sub> + e<sub>i</sub> (Kragstütze: Moment aus e<sub>0</sub> konstant)",
+              f"{fmt(k.e_fuss, 2)} mm")
+        elif S.system == 2:
+            I("e<sub>Fuß</sub> = e<sub>i</sub> (nur Imperfektion)", f"{fmt(k.e_fuss, 2)} mm")
+        else:
+            R("e<sub>Fuß</sub> = −0,5·e<sub>0</sub> + e<sub>i</sub> (Übertragung an den eingespannten Fuß)",
+              f"−0,5 · {fmt(S.e0, 2)} + {fmt(k.e_i, 2)}", f"{fmt(k.e_fuss, 2)} mm")
     if k.theorie2:
         beta = max(0.0, 0.35 + S.fck / 200.0 - k.lam / 150.0)
         kr_roh = (nu - k.n) / (nu - 0.4)
@@ -923,7 +1020,14 @@ def ausgabe(E):
             R("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/c<sub>1/r</sub>  (Gl. O.18)", f"{sci(k.inv_r)} · {gz(S.l0)}² / {fmt(c_wert(S), 0)}", f"{fmt(k.e2, 2)} mm")
 
     H("Bemessungsmoment")
-    I("Kritischer Schnitt x (größtes M<sub>Ed</sub>)", f"{fmt(k.xi_krit * S.l0 / 1000)} m")
+    if S.system in (3, 4) and k.terme:
+        t1, t2, t3 = (N_Ed * t / 1e6 for t in k.terme)
+        R("M<sub>Ed</sub> = max{M<sub>0Ed</sub> + M<sub>2</sub>; M<sub>02</sub>; |M<sub>01</sub> − 0,5·M<sub>2</sub> − 2·N<sub>Ed</sub>·e<sub>i</sub>|}  (Gl. O.13)",
+          f"max{{{fmt(t1, 3)}; {fmt(t2, 3)}; {fmt(t3, 3)}}}", f"{fmt(max(t1, t2, t3), 3)} kNm")
+    if S.system == 1:
+        I("Kritischer Schnitt (größtes M<sub>Ed</sub>)", "Fuß, an der Einspannung")
+    else:
+        I("Kritischer Schnitt x (größtes M<sub>Ed</sub>)", f"{fmt(k.xi_krit * S.l / 1000)} m")
     R("e<sub>tot</sub> = e<sub>0,krit</sub> + e<sub>2,krit</sub>", f"{fmt(k.e0_krit, 2)} + {fmt(k.e2_krit, 2)}", f"{fmt(k.e_tot, 2)} mm")
     m0, m2 = N_Ed * k.e0_krit / 1e6, N_Ed * k.e2_krit / 1e6
     R("M<sub>0Ed</sub> = N<sub>Ed</sub>·e<sub>0,krit</sub>", f"{fmt(N_Ed / 1000, 2)} · {fmt(k.e0_krit / 1000, 5)}", f"{fmt(m0, 3)} kNm")
@@ -979,6 +1083,17 @@ def ausgabe(E):
             I("Gewählt", f"<b>{E.n_st} Ø{E.d_l}</b> → A<sub>s,vorh</sub> = {fmt(E.As_gew / 100, 2)} cm² "
                          f"≥ A<sub>s,erf</sub> = {fmt(As_massg / 100, 2)} cm²")
     zeilen = Z
+    if S.system == 2:
+        verlauf_annahme = ("Moment I. Ordnung linear\n        zwischen Fuß und Kopf, "
+                           "M<sub>2</sub>(x) = N·e<sub>2</sub>·sin(π·x/l<sub>0</sub>).")
+    elif S.system == 1:
+        verlauf_annahme = ("Kragstütze: Moment I. Ordnung aus e<sub>0</sub> über die Höhe konstant, "
+                           "M<sub>2</sub> am Fuß am größten, M<sub>Ed</sub> = N·(e<sub>0</sub> + e<sub>i</sub> + e<sub>2</sub>) an der Einspannung.")
+    else:
+        verlauf_annahme = ("Last mit e<sub>0</sub> am Kopf, Moment am eingespannten Fuß −0,5·N·e<sub>0</sub> "
+                           "(Übertragungsfaktor 0,5), Moment I. Ordnung linear; M<sub>2</sub> nach Bild O.1 "
+                           "(größter Wert N·e<sub>2</sub>, eingespannte Enden −0,5·N·e<sub>2</sub>, gelenkiges Ende 0), "
+                           "M<sub>Ed</sub> nach Gl. (O.13).")
     if S.kreis:
         bew_annahme = (f"Kreisquerschnitt: {E.n_st} Stäbe gleichmäßig auf dem Umfang (kein Stab im äußersten Rand); "
                        "der Querschnitt ist in jeder Richtung gleich, M<sub>Ed</sub> ist das resultierende Moment. "
@@ -998,8 +1113,7 @@ def ausgabe(E):
       {iterationstabelle(S, E.As_gew, E.N_Rd_biegung)}
       <p style="font-size:0.85em;color:#555;">
         Annahmen: f<sub>cd</sub> = {ALPHA_CC}·f<sub>ck</sub>/{GAMMA_C}, f<sub>yd</sub> = 500/{GAMMA_S}; Parabel-Rechteck-Diagramm;
-        {bew_annahme} Moment I. Ordnung linear
-        zwischen Fuß und Kopf, M<sub>2</sub>(x) = N·e<sub>2</sub>·sin(π·x/l<sub>0</sub>). Mindestausmitte nur, wenn ihr Schalter aktiv ist.
+        {bew_annahme} {verlauf_annahme} Mindestausmitte nur, wenn ihr Schalter aktiv ist.
         Bügelabstand: Verschärfungen des NA an Decken/Stößen separat prüfen.
       </p>""")
 
