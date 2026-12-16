@@ -751,7 +751,7 @@ def ausgabe(E):
     H("Eingang")
     I("Querschnitt b × h", f"{fmt(S.b / 10, 0)} × {fmt(S.h / 10, 0)} cm, C{S.fck:.0f}/B500B, l<sub>0</sub> = {fmt(S.l0 / 1000)} m")
     I("Bewehrung", f"{E.n_st} Ø{E.d_l}" + (" (je Ecke 1 Stab)" if E.n_st == 4 else "")
-      + f" → A<sub>s</sub> = {fmt(E.As_gew / 100, 3)} cm² (" + ("vorgegeben" if E.modus == "fix" else "automatisch gewählt: zuerst 4 Stäbe, Ø steigend") + ")")
+      + f" → A<sub>s</sub> = {fmt(E.As_gew / 100, 3)} cm² (" + ("vorgegeben" if E.modus == "fix" else "bemessen: kleinste ausreichende Stabwahl") + ")")
     I("N<sub>Ed</sub>", f"{fmt(N_Ed / 1000, 2)} kN")
     I("Lastausmitte e<sub>0</sub> (am Kopf)", f"{fmt(S.e0 / 10, 2)} cm = {fmt(S.e0, 1)} mm")
 
@@ -885,6 +885,16 @@ def ausgabe(E):
         R("A<sub>s1</sub> je Ecke = max(A<sub>s,erf</sub>; A<sub>s,min</sub>)/4", f"max({fmt(E.As_erf, 1)}; {fmt(E.As_min, 1)}) / 4",
           f"{fmt(As_massg / 4, 1)} mm²" + (" (M: Mindestbewehrung maßgebend)" if E.As_min > E.As_erf else ""))
     I("Bügel", f"Ø{fmt(E.d_bue, 0)} (min. Ø{fmt(d_bue_min, 1)}), s ≤ {fmt(s_max, 0)} mm (EC2 9.5.3)")
+    if E.modus == "auto":                          # Bemessung: Ergebnis am Ende zusammenfassen
+        H("Ergebnis der Bemessung")
+        if As_massg is None or not E.gefunden:
+            I("Erforderliche Bewehrung", "nicht erreichbar (&gt; A<sub>s,max</sub>): Querschnitt vergrößern "
+                                         "oder Betonfestigkeit erhöhen")
+        else:
+            R("A<sub>s,erf</sub> = max(A<sub>s,erf</sub>; A<sub>s,min</sub>)",
+              f"max({fmt(E.As_erf, 1)}; {fmt(E.As_min, 1)})", f"<b>{fmt(As_massg / 100, 2)} cm²</b>")
+            I("Gewählt", f"<b>{E.n_st} Ø{E.d_l}</b> → A<sub>s,vorh</sub> = {fmt(E.As_gew / 100, 2)} cm² "
+                         f"≥ A<sub>s,erf</sub> = {fmt(As_massg / 100, 2)} cm²")
     zeilen = Z
 
     return _karte(f"""
