@@ -222,9 +222,9 @@ with st.sidebar:
     fck = st.selectbox("f_ck (N/mm²)", nk.FCK_OPTIONEN, key="e_fck")
     phi = st.number_input("Kriechzahl φ_eff,b (-)", min_value=0.0, max_value=5.0, step=0.1, key="e_phi")
     c_kr = st.selectbox("Krümmungsbeiwert c (bewehrte Stütze)", [8, 10], key="e_c_kr",
-                        format_func=lambda v: "8 – ausgesteift, O.7.2(4)" if v == 8 else "10 – ≈ π², z. B. wie mb",
-                        help="e₂ = (1/r)·l₀²/c. DIN EN 1992-1-1:2025-09, O.7.2(4): ausgesteift c = 8. "
-                             "c = 10 nur zum Vergleich, z. B. mit mb WorkSuite.")
+                        format_func=lambda v: "8 – ausgesteift, O.7.2(4)" if v == 8 else "10 – ≈ π²",
+                        help="e₂ = (1/r)·l₀²/c. Nach DIN EN 1992-1-1:2025-09, O.7.2(4) gilt für ausgesteifte "
+     "Stützen c = 8.")
     mit_g = st.checkbox("Eigenlast der Stütze berücksichtigen (G_k = b·h·l₀·25 kN/m³)", key="e_mit_g")
     st.caption("Eingegeben wird die charakteristische Normalkraft N_k; N_Ed = 1,5·N_k (+ 1,35·G_k).")
 
