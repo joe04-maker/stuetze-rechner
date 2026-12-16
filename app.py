@@ -1,4 +1,5 @@
 """Streamlit-Oberfläche: bewehrte (Nennkrümmungsverfahren) und unbewehrte Stütze (Abschnitt 14), DIN EN 1992-1-1."""
+import math
 import re
 
 import pandas as pd
@@ -32,14 +33,15 @@ def _esc(text):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def eigenlast(b_cm, h_cm, l_m):
-    """Stützeneigengewicht G_k = b·h·l·25 kN/m³ [kN]."""
-    return b_cm / 100.0 * h_cm / 100.0 * l_m * GAMMA_BETON if mit_g else 0.0
+def eigenlast(b_cm, h_cm, l_m, kreis=False):
+    """Stützeneigengewicht G_k = A_c·l·25 kN/m³ [kN]; A_c = b·h oder π·D²/4 (Kreis, D = h)."""
+    a_c = math.pi * (h_cm / 100.0) ** 2 / 4.0 if kreis else b_cm / 100.0 * h_cm / 100.0
+    return a_c * l_m * GAMMA_BETON if mit_g else 0.0
 
 
-def ned(nk_kn, b_cm, h_cm, l_m):
+def ned(nk_kn, b_cm, h_cm, l_m, kreis=False):
     """Bemessungswert: N_Ed = 1,5·N_k (+ 1,35·G_k, wenn Eigenlast gewählt)."""
-    return GAMMA_Q * nk_kn + GAMMA_G * eigenlast(b_cm, h_cm, l_m)
+    return GAMMA_Q * nk_kn + GAMMA_G * eigenlast(b_cm, h_cm, l_m, kreis)
 
 
 def zeilen_ned(text, l_m):
@@ -74,20 +76,20 @@ def pdf_knopf(erzeuge, dateiname, key, label="📄 Als PDF speichern"):
         st.warning(f"PDF nicht möglich: {type(ex).__name__}: {ex}")
 
 
-def last_text(nk_kn, b_cm, h_cm):
+def last_text(nk_kn, b_cm, h_cm, kreis=False):
     """Zeile zur Last für das PDF (HTML)."""
     s = (f"Last: N<sub>k</sub> = {nk.fmt(nk_kn, 2)} kN → N<sub>Ed</sub> = 1,5 · N<sub>k</sub>")
     if mit_g:
-        s += f" + 1,35 · G<sub>k</sub> (G<sub>k</sub> = {nk.fmt(eigenlast(b_cm, h_cm, l0), 2)} kN)"
-    return s + f" = {nk.fmt(ned(nk_kn, b_cm, h_cm, l0), 2)} kN"
+        s += f" + 1,35 · G<sub>k</sub> (G<sub>k</sub> = {nk.fmt(eigenlast(b_cm, h_cm, l0, kreis), 2)} kN)"
+    return s + f" = {nk.fmt(ned(nk_kn, b_cm, h_cm, l0, kreis), 2)} kN"
 
 
-def pdf_notizen(bewehrt, extra=()):
-    """Randbedingungen aus der Seitenleiste für den Kopf des PDF (HTML-Zeilen)."""
+def pdf_notizen(bewehrt, extra=(), n_st=None):
+    """Randbedingungen aus der Seitenleiste für den Kopf des PDF (HTML-Zeilen). n_st: Stabanzahl, falls abweichend."""
     z = [f"Knicklänge l<sub>0</sub> = {nk.fmt(l0, 2)} m · Beton {ub.fck_klasse(fck)} · "
          f"Kriechzahl φ<sub>eff,b</sub> = {nk.fmt(phi, 2)}"]
     if bewehrt:
-        bew = f"{int(n)} Ø{int(dl)} vorgegeben" if modus == "fix" else "vom Programm bemessen"
+        bew = f"{int(n_st or n)} Ø{int(dl)} vorgegeben" if modus == "fix" else "vom Programm bemessen"
         z.append(f"Bewehrung: {bew} · Bügel Ø{int(bue)} · Nennbetondeckung c<sub>nom</sub> = {nk.fmt(c, 0)} mm")
     return z + list(extra)
 
@@ -207,7 +209,7 @@ STANDARD = {
     "e_expo": _EXPO[2], "e_verfahren": nk.VERFAHREN[0], "e_erc": nk.ERC_KLASSEN[4], "e_skl": nk.S_KLASSEN[3],
     "e_nd": nk.NUTZUNGSDAUER[0], "e_dcdev": list(nk.DC_DEV_FAELLE)[0], "e_c_hand": 20.0,
     # Einzelberechnungen
-    "bew_b": 20.0, "bew_h": 20.0, "bew_N": 381.5, "bew_e0": 0.0,
+    "bew_b": 20.0, "bew_h": 20.0, "bew_N": 381.5, "bew_e0": 0.0, "bew_form": "Rechteck", "bew_D": 30.0,
     "ub_b": 30.0, "ub_h": 30.0, "ub_e0": 0.0, "ub_N": 200.0,
 }
 for _k, _v in STANDARD.items():          # setzt Startwerte und verhindert das Löschen beim Seitenwechsel
@@ -244,18 +246,23 @@ def bewehrung_eingaben():
                      help="Bemessung: Das Programm ermittelt A_s,erf und wählt die kleinste ausreichende "
                           "Bewehrung (erst 4 Stäbe mit steigendem Ø, dann 6, 8, … Stäbe). "
                           "Nachweis: Die Bewehrung wird vorgegeben, voreingestellt ist die konstruktive "
-                          "Mindestbewehrung 4 Ø12 (je Ecke ein Stab, Ø ≥ 12 mm, DIN EN 1992-1-1/NA:2013-04, 9.5.2). "
+                          "Mindestbewehrung 4 Ø12 (je Ecke ein Stab, Ø ≥ 12 mm, DIN EN 1992-1-1/NA:2013-04, 9.5.2), "
+                          "beim Kreisquerschnitt 6 Ø12. "
                           "Reicht sie nicht aus, nennt das Programm die erforderliche Bewehrung.")
             modus = "auto" if ss["e_modus"] == _BEW_BEM else "fix"
             frei = modus == "fix"
             w_bue, w_dl, w_n = st.columns(3)
             bue = w_bue.selectbox("Bügel Ø (mm)", [6, 8, 10, 12], key="e_bue")
-            dl = w_dl.selectbox("Längsstab Ø (mm)", nk.STAB_D, key="e_dl", disabled=not frei)
-            n = w_n.selectbox("Anzahl Stäbe (min. 4)", nk.STAB_N, key="e_n", disabled=not frei)
-            d1 = st.number_input("Achsabstand d1 (mm), 0 = aus c_nom", min_value=0.0, max_value=200.0, step=1.0,
-                                 key="e_d1", disabled=not frei,
-                                 help="0: d1 = c_nom + Bügel-Ø + Stab-Ø/2. Nur beim Nachweis; bei der Bemessung "
-                                      "wird d1 für den gewählten Stab immer neu berechnet.")
+            if frei:
+                dl = w_dl.selectbox("Längsstab Ø (mm)", nk.STAB_D, key="e_dl")
+                n = w_n.selectbox("Anzahl Stäbe (min. 4, Kreis min. 6)", nk.STAB_N, key="e_n")
+                d1 = st.number_input("Achsabstand d1 (mm), 0 = aus c_nom", min_value=0.0, max_value=200.0,
+                                     step=1.0, key="e_d1",
+                                     help="0: d1 = c_nom + Bügel-Ø + Stab-Ø/2.")
+            else:                         # Bemessung: Stäbe wählt das Programm, Eingabefelder ausblenden
+                dl, n, d1 = ss["e_dl"], ss["e_n"], 0.0
+                w_dl.markdown("Längsstab Ø und Anzahl  \n**werden bemessen**")
+                st.caption("d1 = c_nom + Bügel-Ø + Stab-Ø/2 für den gewählten Stab.")
         with k_deck:
             st.markdown("**Betondeckung** (DIN EN 1992-1-1:2025-09, 6.5)")
             expo_sel = st.selectbox("Expositionsklasse", _EXPO, key="e_expo",
@@ -312,24 +319,38 @@ def seite_bewehrt():
     tab1, tab2 = st.tabs(["Einzelberechnung", "Varianten"])
 
     with tab1:
+        form = st.radio("Querschnitt", ["Rechteck", "Kreis"], key="bew_form", horizontal=True)
+        kreis = form == "Kreis"
         c1, c2, c3, c4 = st.columns(4)
-        b = c1.number_input("Breite b (cm)", min_value=10.0, max_value=200.0, step=1.0, key="bew_b")
-        h = c2.number_input("Höhe h (cm)", min_value=10.0, max_value=200.0, step=1.0, key="bew_h")
+        if kreis:
+            b = h = c1.number_input("Durchmesser D (cm)", min_value=15.0, max_value=200.0, step=1.0, key="bew_D")
+        else:
+            b = c1.number_input("Breite b (cm)", min_value=10.0, max_value=200.0, step=1.0, key="bew_b")
+            h = c2.number_input("Höhe h (cm)", min_value=10.0, max_value=200.0, step=1.0, key="bew_h")
         N = c3.number_input("Charakt. Normalkraft N_k (kN)", min_value=1.0, max_value=100000.0, step=1.0, key="bew_N")
         e0 = c4.number_input("Lastausmitte e0 (cm)", min_value=0.0, max_value=100.0, step=0.5, key="bew_e0")
+        n_k = n
+        if kreis and modus == "fix" and int(n) < nk.N_MIN_KREIS:
+            n_k = nk.N_MIN_KREIS
+            st.caption(f"Kreis: konstruktive Mindestbewehrung {nk.N_MIN_KREIS} Ø12, gerechnet mit "
+                       f"{nk.N_MIN_KREIS} Ø{dl} (Anzahl unter „Bewehrung und Betondeckung“ ändern).")
         if st.button("Berechnen 🚀", type="primary"):
             try:
-                kw = basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck)
+                kw = basis(l0, fck, phi, c, bue, modus, dl, n_k, d1, deck)
                 kw["e0_cm"] = e0
-                G = eigenlast(b, h, l0)
-                st.caption(f"N_Ed = 1,5 · {N:g}" + (f" + 1,35 · {G:.2f} (G_k = {b:g}·{h:g}·{l0:g}·25)" if mit_g else "")
-                           + f" = {ned(N, b, h, l0):.2f} kN")
-                E = nk.berechne(b, h, N_Ed_kN=ned(N, b, h, l0), **kw)
+                if kreis:
+                    kw["form"] = "kreis"
+                G = eigenlast(b, h, l0, kreis)
+                g_formel = f"π·{h:g}²/4·{l0:g}·25" if kreis else f"{b:g}·{h:g}·{l0:g}·25"
+                st.caption(f"N_Ed = 1,5 · {N:g}" + (f" + 1,35 · {G:.2f} (G_k = {g_formel})" if mit_g else "")
+                           + f" = {ned(N, b, h, l0, kreis):.2f} kN")
+                E = nk.berechne(b, h, N_Ed_kN=ned(N, b, h, l0, kreis), **kw)
                 ausg = nk.ausgabe(E)
+                datei = f"bewehrte_stuetze_D{h:g}.pdf" if kreis else f"bewehrte_stuetze_{b:g}x{h:g}.pdf"
                 pdf_knopf(lambda: pdf_export.pdf_bericht(
                     "Bewehrte Stütze", UNTERTITEL,
                     ([abb.png_system(E)] if abb is not None else []) + [ausg] + ([abb.png_nm(E)] if abb is not None else []),
-                    pdf_notizen(True, [last_text(N, b, h)])), f"bewehrte_stuetze_{b:g}x{h:g}.pdf", "pdf_bew")
+                    pdf_notizen(True, [last_text(N, b, h, kreis)], n_st=n_k)), datei, "pdf_bew")
                 if abb is not None:
                     abb.zeige_system(st, E)
                 html(ausg)

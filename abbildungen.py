@@ -128,11 +128,13 @@ def erlaeuterung(E, kurve):
     else:
         bei_last = (f"N<sub>Ed</sub> = {K(n_ed, 1)} kN liegt über der zentrischen "
                     f"Tragfähigkeit N<sub>0</sub>. Dafür gibt es kein M<sub>Rd</sub>, der Querschnitt reicht nicht.")
+    masse = (f"Kreis D = {K(S.h / 10, 0)} cm" if getattr(S, "kreis", False)
+             else f"Maße {K(S.b / 10, 0)} × {K(S.h / 10, 0)} cm")
     return f"""
 <div style="font-size:0.93em;line-height:1.5;">
 <p><b>Blaue Kurve: Querschnittswiderstand M<sub>Rd</sub>(N)</b><br>
 Sie zeigt das <b>größte Biegemoment, das der Querschnitt bei einer bestimmten Normalkraft N noch aufnehmen kann</b>.
-Sie hängt nur vom Querschnitt ab, nicht von der Stützenlänge: Maße {K(S.b / 10, 0)} × {K(S.h / 10, 0)} cm,
+Sie hängt nur vom Querschnitt ab, nicht von der Stützenlänge: {masse},
 Beton mit f<sub>cd</sub> = {K(S.fcd, 2)} N/mm², Bewehrung {E.n_st} Ø {E.d_l}
 (A<sub>s</sub> = {K(As / 100, 2)} cm², f<sub>yd</sub> = {K(S.fyd, 1)} N/mm², Achsabstand d<sub>1</sub> = {K(S.d1, 0)} mm).</p>
 
@@ -235,7 +237,7 @@ def _daten_bew(E):
     stab = dict(n=E.n_st, d=E.d_l, bue=E.d_bue, d1=S.d1) if (E.n_st and E.d_l) else None
     hinweis = "" if k.theorie2 else "Theorie II. Ordnung nicht nötig ($\\lambda \\leq \\lambda_{lim}$)"
     return dict(b=S.b, h=S.h, l0=S.l0, N=E.N_Ed / 1e3, e0=S.e0, e_i=k.e_i, e_fuss=k.e_fuss, e_kopf=k.e_kopf,
-                e2=k.e2, xi=k.xi_krit, stab=stab, hinweis=hinweis)
+                e2=k.e2, xi=k.xi_krit, stab=stab, hinweis=hinweis, kreis=getattr(S, "kreis", False))
 
 
 def _daten_unb(r):
@@ -406,8 +408,49 @@ def _mlinie(ax, d, ymin, ymax):
 
 
 # ---- Querschnitt -------------------------------------------------------------------------------------------------
+def _querschnitt_kreis(ax, d, w, h):
+    """Kreisquerschnitt: Draufsicht, Ausmitte waagerecht nach links wie im System."""
+    D = d["h"]
+    r = D / 2.0
+    e0, stab = d["e0"], d["stab"]
+    _fenster(ax, -0.14 * D, 1.42 * D, -0.66 * D, 1.32 * D, w, h)
+    ax.add_patch(Circle((r, r), r, fc=BLASS_GRAU, ec=TINTE, lw=1.4, zorder=1))
+    if stab:
+        n, dl, bue, d1 = stab["n"], stab["d"], stab["bue"], stab["d1"]
+        c = max(d1 - dl / 2.0 - bue, 0.0)
+        ax.add_patch(Circle((r, r), r - c - bue / 2.0, fc="none", ec="#6A6A6A", lw=max(bue / D * 60, 1.0), zorder=2))
+        r_s = r - d1
+        for j in range(n):
+            t = math.pi / n + 2.0 * math.pi * j / n
+            ax.add_patch(Circle((r - r_s * math.cos(t), r + r_s * math.sin(t)), dl / 2.0, fc=TINTE, ec="white",
+                                lw=0.5, zorder=3))
+    ax.plot([r - 0.05 * D, r + 0.05 * D], [r, r], color=TINTE, lw=0.8, zorder=4)
+    ax.plot([r, r], [r - 0.05 * D, r + 0.05 * D], color=TINTE, lw=0.8, zorder=4)
+    ax.text(r + 0.07 * D, r - 0.01 * D, "SP", ha="left", va="center", fontsize=_FS - 0.5, color=GRAU)
+    px = r - e0
+    ax.plot([px], [r], "o", color=C_N, ms=5, zorder=6)
+    ax.text(px, r + 0.08 * D, "$N_{Ed}$", color=C_N, ha="center", va="bottom", fontsize=_FS, zorder=6)
+    if e0 > 0:
+        _pf(ax, (px, r - 0.1 * D), (r, r - 0.1 * D), lw=0.8, ms=5)
+        ax.text((px + r) / 2.0, r - 0.14 * D, "$e_0$", ha="center", va="top", fontsize=_FS)
+    yd = -0.17 * D
+    for x in (0.0, D):
+        ax.plot([x, x], [r - 0.02 * D, yd - 0.03 * D], color=TINTE, lw=0.6)
+    _pf(ax, (0, yd), (D, yd))
+    ax.text(r, yd - 0.04 * D, f"D = {K(D / 10, 0)} cm", ha="center", va="top", fontsize=_FS)
+    if stab:
+        c = max(stab["d1"] - stab["d"] / 2.0 - stab["bue"], 0.0)
+        text = (f"{stab['n']} Ø{stab['d']} auf dem Umfang, Bügel Ø{K(stab['bue'], 0)}\n"
+                f"$c_{{nom}}$ = {K(c, 0)} mm, $d_1$ = {K(stab['d1'], 0)} mm")
+    else:
+        text = "unbewehrt"
+    ax.text(r, -0.46 * D, text, ha="center", va="top", fontsize=_FS + 0.5, linespacing=1.35)
+
+
 def _querschnitt(ax, d, w, h):
     """Draufsicht: waagerecht die Höhe h (Richtung der Ausmitte, links wie im System), senkrecht die Breite b."""
+    if d.get("kreis"):
+        return _querschnitt_kreis(ax, d, w, h)
     Hh, B = d["h"], d["b"]
     e0 = d["e0"]
     stab = d["stab"]

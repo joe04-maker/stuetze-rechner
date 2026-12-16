@@ -38,6 +38,7 @@ K_ASMIN = 0.15        # A_s,min = 0,15·N_Ed/f_yd   (NA 9.5.2(2), Gl. 9.12DE)
 AUSN_MAX = 100.01     # Nachweis erfüllt, solange die auf 2 Stellen gerundete Ausnutzung <= 100,01 % ist
 STAB_D = (12, 14, 16, 20, 25, 28)       # Ø_min = 12 mm (NA)
 STAB_N = (4, 6, 8, 10, 12)              # gerade Anzahl, mind. 4 (je Ecke 1 Stab)
+N_MIN_KREIS = 6                          # Kreisquerschnitt: mindestens 6 Stäbe (NA)
 FCK_OPTIONEN = (12, 16, 20, 25, 30, 35, 40, 45, 50)
 
 
@@ -158,6 +159,8 @@ class Stuetze:
     mit_emin: bool = False    # Mindestausmitte max(h/30; 20 mm) zusätzlich ansetzen
     ausgabe: str = "2025"     # "2025" = DIN EN 1992-1-1:2025-09 (Anhang O.7); "2011" = DIN EN 1992-1-1:2011 + NA
     c_r: float = 0.0          # Krümmungsbeiwert c; 0 = Standard (2025: 8, ausgesteift; 2011: 10)
+    form: str = "rechteck"    # "rechteck" oder "kreis" (Kreis: b = h = D)
+    n_kreis: int = 6          # Kreis: Anzahl der Stäbe, gleichmäßig auf dem Umfang
 
     def __post_init__(self):
         if min(self.b, self.h, self.l0) <= 0:
@@ -167,6 +170,8 @@ class Stuetze:
                              "(Parabel-Rechteck-Diagramm gilt bis C50/60).")
         if self.e0 < 0 or self.phi_ef < 0:
             raise ValueError("e0 und φ_eff,b dürfen nicht negativ sein.")
+        if self.form == "kreis" and abs(self.b - self.h) > 1e-9:
+            raise ValueError("Kreisquerschnitt: b = h = D.")
         if not (0 < self.d1 < self.h / 2):
             raise ValueError(f"Achsabstand d1 = {self.d1:.1f} mm passt nicht zur Höhe "
                              f"h = {self.h:.0f} mm (0 < d1 < h/2).")
@@ -180,12 +185,22 @@ class Stuetze:
         return FYK / GAMMA_S
 
     @property
+    def kreis(self):
+        return self.form == "kreis"
+
+    @property
     def Ac(self):
-        return self.b * self.h
+        return math.pi * self.h ** 2 / 4.0 if self.kreis else self.b * self.h
 
     @property
     def i(self):
-        return self.h / math.sqrt(12.0)
+        return self.h / 4.0 if self.kreis else self.h / math.sqrt(12.0)
+
+    @property
+    def i_s(self):
+        """Trägheitsradius der Bewehrung um die Schwerachse [mm]: Rechteck (2 Lagen) h/2 − d1, Kreis r_s/√2."""
+        r_s = self.h / 2.0 - self.d1
+        return r_s / math.sqrt(2.0) if self.kreis else r_s
 
     @property
     def lam(self):
@@ -204,8 +219,16 @@ def beton_spannung(eps, fcd):
     return fcd
 
 
+def _kreis_flaeche_bis(r, y):
+    """Fläche des Kreises (Radius r) vom gedrückten Rand bis zur Tiefe y [mm²]."""
+    y = min(max(y, 0.0), 2.0 * r)
+    return r * r * math.acos((r - y) / r) - (r - y) * math.sqrt(max(2.0 * r * y - y * y, 0.0))
+
+
 def querschnitt(S, As, x):
     """Innere Kräfte N [N] und Moment M [Nmm] bei Druckzonenhöhe x [mm]."""
+    if S.kreis:
+        return _querschnitt_kreis(S, As, x)
     h, b, d1, fcd, fyd = S.h, S.b, S.d1, S.fcd, S.fyd
     if x <= h:
         kappa = EPS_CU / x                         # 3,5 ‰ am Druckrand
@@ -224,6 +247,31 @@ def querschnitt(S, As, x):
         F = sig * As / 2.0
         N += F
         M += F * (h / 2.0 - y)
+    return N, M
+
+
+def _querschnitt_kreis(S, As, x):
+    """Kreisquerschnitt: Streifen mit exakter Kreisfläche, Stäbe gleichmäßig auf dem Umfang (Radius r_s)."""
+    h, d1, fcd, fyd = S.h, S.d1, S.fcd, S.fyd
+    r = h / 2.0
+    kappa = EPS_CU / x if x <= h else EPS_C2 / (x - 3.0 * h / 7.0)
+    dy = h / N_STREIFEN
+    N = 0.0
+    M = 0.0
+    for k in range(N_STREIFEN):
+        y0, y1 = k * dy, (k + 1) * dy
+        y = 0.5 * (y0 + y1)
+        F = beton_spannung(kappa * (x - y), fcd) * (_kreis_flaeche_bis(r, y1) - _kreis_flaeche_bis(r, y0))
+        N += F
+        M += F * (r - y)
+    n_st = max(int(S.n_kreis), 1)
+    r_s = r - d1
+    for j in range(n_st):
+        y = r - r_s * math.cos(math.pi / n_st + 2.0 * math.pi * j / n_st)
+        sig = max(-fyd, min(fyd, ES * kappa * (x - y)))
+        F = sig * As / n_st
+        N += F
+        M += F * (r - y)
     return N, M
 
 
@@ -315,11 +363,11 @@ def nennkruemmung(S, As, N):
                   e_i=e_i, e_min=e_min, e_kopf=e_kopf, e_fuss=e_fuss, abc=abc)
 
     if k.theorie2:
-        d = S.h - S.d1                                       # d = h/2 + i_s (2 Lagen)
+        d = S.h / 2.0 + S.i_s                                # d = h/2 + i_s (Rechteck: h − d1)
         if S.ausgabe == "2011":
             k.inv_r0 = (S.fyd / ES) / (0.45 * d)             # 2011: 1/r0 = εyd/(0,45 d)
         else:
-            k.inv_r0 = 2.0 * (S.fyd / ES) / (S.h - 2.0 * S.d1)   # 2025, Gl. (O.19): 1/r0 = 2 εyd/(d − d')
+            k.inv_r0 = 2.0 * (S.fyd / ES) / (2.0 * S.i_s)        # 2025, Gl. (O.19): 1/r0 = 2 εyd/(d − d'), d − d' = 2·i_s
         n_u, n_bal = 1.0 + omega, 0.4
         k.Kr = min(1.0, max(0.0, (n_u - n) / (n_u - n_bal)))
         beta = max(0.0, 0.35 + S.fck / 200.0 - lam / 150.0)
@@ -431,15 +479,25 @@ class Ergebnis:
     vorschlag: object = None  # Modus 'fix', Nachweis nicht erfüllt: (n, Ø, A_s [mm²], N_Rd [N]) oder False (nichts reicht)
 
 
-def _stab_kandidaten(b, c_nom, d_bue, As_min, As_max):
+def _lichter_abstand(b, c_nom, d_bue, n, d, kreis=False):
+    """Lichter Stababstand [mm]: Rechteck je Seite n/2 Stäbe, Kreis n Stäbe auf dem Umfang."""
+    if kreis:
+        r_s = b / 2.0 - c_nom - d_bue - d / 2.0
+        return 2.0 * math.pi * r_s / n - d
+    n_seite = n // 2
+    return (b - 2.0 * (c_nom + d_bue) - n_seite * d) / (n_seite - 1)
+
+
+def _stab_kandidaten(b, c_nom, d_bue, As_min, As_max, kreis=False):
     out = []
     for n in STAB_N:
+        if kreis and n < N_MIN_KREIS:
+            continue
         for d in STAB_D:
             As = n * math.pi * d ** 2 / 4.0
             if As < As_min or As > As_max:
                 continue
-            n_seite = n // 2
-            a = (b - 2.0 * (c_nom + d_bue) - n_seite * d) / (n_seite - 1)
+            a = _lichter_abstand(b, c_nom, d_bue, n, d, kreis)
             if a < max(float(d), 20.0):
                 continue
             out.append((As, n, d))
@@ -448,23 +506,29 @@ def _stab_kandidaten(b, c_nom, d_bue, As_min, As_max):
 
 
 def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
-             mit_emin=False, modus="fix", d_l=12, n_st=4, d1_mm=None, deck=None, ausgabe="2025", c_r=0.0):
+             mit_emin=False, modus="fix", d_l=12, n_st=4, d1_mm=None, deck=None, ausgabe="2025", c_r=0.0,
+             form="rechteck"):
     """modus 'fix': Bewehrung n_st Ø d_l vorgegeben.  modus 'auto': kleinste ausreichende Stabwahl.
     e0_cm = Lastausmitte am Kopf (Pendelstütze, Fuß momentenfrei).
     d1_mm = Achsabstand vom Rand (nur Modus 'fix'); None/0 = automatisch c_nom + Bügel-Ø + Stab-Ø/2.
             Im Modus 'auto' wird d1 immer aus c_nom und dem gewählten Stab-Ø berechnet.
     deck = dict(expo=..., verfahren=..., erc=..., sklasse=..., nd=..., dc_dev_fall=...): c_nom nach EC2 6.5 berechnen
-           (c_nom_mm wird ignoriert); None: c_nom_mm von Hand."""
+           (c_nom_mm wird ignoriert); None: c_nom_mm von Hand.
+    form = "kreis": Kreisquerschnitt mit D = b_cm = h_cm, Stäbe gleichmäßig auf dem Umfang (mind. 6)."""
+    kreis = form == "kreis"
+    if kreis:
+        b_cm = h_cm
     if N_Ed_kN <= 0:
         raise ValueError("N_Ed muss größer als 0 sein.")
     b, h, l0 = b_cm * 10.0, h_cm * 10.0, l0_m * 1000.0
     N_Ed = N_Ed_kN * 1000.0
     base = dict(b=b, h=h, l0=l0, fck=float(fck), e0=e0_cm * 10.0,
-                phi_ef=phi_ef, mit_emin=mit_emin, ausgabe=ausgabe, c_r=c_r)
+                phi_ef=phi_ef, mit_emin=mit_emin, ausgabe=ausgabe, c_r=c_r, form=form)
+    Ac_q = math.pi * h ** 2 / 4.0 if kreis else b * h
 
     fyd = FYK / GAMMA_S
-    As_min = as_min(ausgabe, N_Ed, b * h, fyd)  # 2011: NA 9.5.2(2); 2025: Tab. 12.3 (NDP) Zeile 1
-    As_max = 0.04 * b * h
+    As_min = as_min(ausgabe, N_Ed, Ac_q, fyd)  # 2011: NA 9.5.2(2); 2025: Tab. 12.3 (NDP) Zeile 1
+    As_max = 0.04 * Ac_q
     hinweise = []
     gefunden = True
     deckung = None
@@ -478,11 +542,11 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
 
     def kleinste_bewehrung():
         """Erste ausreichende Stabwahl: 4 Stäbe mit steigendem Ø, dann 6, 8, … Stäbe. None: nichts reicht."""
-        for As_k, n_k, d_k in _stab_kandidaten(b, c_nom_mm, d_bue_mm, As_min, As_max):
+        for As_k, n_k, d_k in _stab_kandidaten(b, c_nom_mm, d_bue_mm, As_min, As_max, kreis):
             d1_k = d1_von(d_k)
             if d1_k >= h / 2.0:
                 continue
-            S_k = Stuetze(d1=d1_k, **base)
+            S_k = Stuetze(d1=d1_k, n_kreis=n_k, **base)
             if nachweis(S_k, As_k, N_Ed)[0]:
                 return (S_k, As_k, n_k, d_k)
         return None
@@ -490,26 +554,26 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
     if modus == "fix":
         if d_l < 12:
             raise ValueError("Längsstab-Ø muss mindestens 12 mm betragen (NA).")
-        if n_st < 4 or n_st % 2:
+        if kreis and n_st < N_MIN_KREIS:
+            raise ValueError(f"Kreisquerschnitt: mindestens {N_MIN_KREIS} Längsstäbe (NA).")
+        if not kreis and (n_st < 4 or n_st % 2):
             raise ValueError("Stabanzahl: gerade und mindestens 4 (je Ecke 1 Stab).")
-        S = Stuetze(d1=d1_von(d_l), **base)
+        S = Stuetze(d1=d1_von(d_l), n_kreis=n_st, **base)
         As_gew = n_st * math.pi * d_l ** 2 / 4.0
-        n_seite = n_st // 2
-        a_clear = (b - 2.0 * (c_nom_mm + d_bue_mm) - n_seite * d_l) / (n_seite - 1)
+        a_clear = _lichter_abstand(b, c_nom_mm, d_bue_mm, n_st, d_l, kreis)
     elif modus == "auto":
         wahl = kleinste_bewehrung()
         if wahl is None:                       # nichts reicht: zeige größte zulässige Wahl
             gefunden = False
-            kand = _stab_kandidaten(b, c_nom_mm, d_bue_mm, 0.0, As_max)
+            kand = _stab_kandidaten(b, c_nom_mm, d_bue_mm, 0.0, As_max, kreis)
             if not kand:
                 raise ValueError("Mit diesen Maßen passt keine Stabwahl in den Querschnitt.")
             As_k, n_k, d_k = max(kand)
-            wahl = (Stuetze(d1=d1_von(d_k), **base), As_k, n_k, d_k)
+            wahl = (Stuetze(d1=d1_von(d_k), n_kreis=n_k, **base), As_k, n_k, d_k)
             hinweise.append("Auch die größte zulässige Bewehrung reicht nicht aus: "
                             "Querschnitt vergrößern oder Betongüte erhöhen.")
         S, As_gew, n_st, d_l = wahl
-        n_seite = n_st // 2
-        a_clear = (b - 2.0 * (c_nom_mm + d_bue_mm) - n_seite * d_l) / (n_seite - 1)
+        a_clear = _lichter_abstand(b, c_nom_mm, d_bue_mm, n_st, d_l, kreis)
     else:
         raise ValueError("Unbekannter Modus.")
 
@@ -749,8 +813,12 @@ def ausgabe(E):
         Z.append((formel, eingesetzt, ergebnis))
 
     H("Eingang")
-    I("Querschnitt b × h", f"{fmt(S.b / 10, 0)} × {fmt(S.h / 10, 0)} cm, C{S.fck:.0f}/B500B, l<sub>0</sub> = {fmt(S.l0 / 1000)} m")
-    I("Bewehrung", f"{E.n_st} Ø{E.d_l}" + (" (je Ecke 1 Stab)" if E.n_st == 4 else "")
+    if S.kreis:
+        I("Kreisquerschnitt D", f"{fmt(S.h / 10, 0)} cm, C{S.fck:.0f}/B500B, l<sub>0</sub> = {fmt(S.l0 / 1000)} m")
+    else:
+        I("Querschnitt b × h", f"{fmt(S.b / 10, 0)} × {fmt(S.h / 10, 0)} cm, C{S.fck:.0f}/B500B, l<sub>0</sub> = {fmt(S.l0 / 1000)} m")
+    I("Bewehrung", f"{E.n_st} Ø{E.d_l}" + (" (auf dem Umfang verteilt)" if S.kreis else
+                                           " (je Ecke 1 Stab)" if E.n_st == 4 else "")
       + f" → A<sub>s</sub> = {fmt(E.As_gew / 100, 3)} cm² (" + ("vorgegeben" if E.modus == "fix" else "bemessen: kleinste ausreichende Stabwahl") + ")")
     I("N<sub>Ed</sub>", f"{fmt(N_Ed / 1000, 2)} kN")
     I("Lastausmitte e<sub>0</sub> (am Kopf)", f"{fmt(S.e0 / 10, 2)} cm = {fmt(S.e0, 1)} mm")
@@ -774,10 +842,18 @@ def ausgabe(E):
         c_nom_v = S.d1 - E.d_bue - E.d_l / 2.0
         R("d<sub>1</sub> = c<sub>nom</sub> + Ø<sub>Bügel</sub> + Ø<sub>Längsstab</sub>/2",
           f"{kz(round(c_nom_v, 1))} + {kz(E.d_bue)} + {kz(E.d_l)}/2", f"{fmt(S.d1, 1)} mm")
-    R("Nutzhöhe d = h − d<sub>1</sub>", f"{kz(S.h)} − {fmt(S.d1, 1)}", f"{fmt(S.h - S.d1, 1)} mm")
+    if S.kreis:
+        R("i<sub>s</sub> = (D/2 − d<sub>1</sub>)/√2  (Trägheitsradius der Bewehrung)",
+          f"({kz(S.h)}/2 − {fmt(S.d1, 1)}) / √2", f"{fmt(S.i_s, 1)} mm")
+        R("Nutzhöhe d = D/2 + i<sub>s</sub>", f"{kz(S.h)}/2 + {fmt(S.i_s, 1)}", f"{fmt(S.h / 2 + S.i_s, 1)} mm")
+    else:
+        R("Nutzhöhe d = h − d<sub>1</sub>", f"{kz(S.h)} − {fmt(S.d1, 1)}", f"{fmt(S.h - S.d1, 1)} mm")
 
     H("Baustoffe und Querschnitt")
-    R("A<sub>c</sub> = b·h", f"{kz(S.b)} · {kz(S.h)}", f"{gz(Ac)} mm²")
+    if S.kreis:
+        R("A<sub>c</sub> = π·D²/4", f"π · {kz(S.h)}²/4", f"{gz(Ac)} mm²")
+    else:
+        R("A<sub>c</sub> = b·h", f"{kz(S.b)} · {kz(S.h)}", f"{gz(Ac)} mm²")
     R("A<sub>s</sub> = n·π·Ø²/4", f"{E.n_st} · π · {kz(E.d_l)}²/4", f"{fmt(As, 2)} mm²")
     R("f<sub>cd</sub> = α<sub>cc</sub>·f<sub>ck</sub>/γ<sub>C</sub>", f"{kz(ALPHA_CC)} · {kz(S.fck)} / {kz(GAMMA_C)}", f"{fmt(fcd, 3)} N/mm²")
     R("f<sub>yd</sub> = f<sub>yk</sub>/γ<sub>S</sub>", f"{kz(FYK)} / {kz(GAMMA_S)}", f"{fmt(fyd, 3)} N/mm²")
@@ -786,7 +862,10 @@ def ausgabe(E):
       f"{fmt(As, 2)} · {fmt(fyd, 3)} / ({gz(Ac)} · {fmt(fcd, 3)})", fmt(k.omega, 4))
 
     H("Schlankheit" + ("" if ist2011 else " (Anhang O.6)"))
-    R("i = h/√12", f"{kz(S.h)} / √12", f"{fmt(S.i, 3)} mm")
+    if S.kreis:
+        R("i = D/4", f"{kz(S.h)} / 4", f"{fmt(S.i, 3)} mm")
+    else:
+        R("i = h/√12", f"{kz(S.h)} / √12", f"{fmt(S.i, 3)} mm")
     R("λ = l<sub>0</sub>/i", f"{kz(S.l0)} / {fmt(S.i, 3)}", fmt(k.lam, 2))
     R("n = N<sub>Ed</sub>/(A<sub>c</sub>·f<sub>cd</sub>)", f"{gz(N_Ed)} / ({gz(Ac)} · {fmt(fcd, 3)})", fmt(k.n, 4))
     if ist2011:
@@ -817,7 +896,7 @@ def ausgabe(E):
         beta = max(0.0, 0.35 + S.fck / 200.0 - k.lam / 150.0)
         kr_roh = (nu - k.n) / (nu - 0.4)
         kr_note = " (auf 0 bzw. 1 begrenzt)" if abs(kr_roh - k.Kr) > 1e-9 else ""
-        dd = S.h - 2.0 * S.d1
+        dd = 2.0 * S.i_s
         R("n<sub>u</sub> = 1 + ω  (n<sub>bal</sub> = 0,4)", f"1 + {fmt(k.omega, 4)}", fmt(nu, 4))
         R("K<sub>r</sub> = (n<sub>u</sub> − n)/(n<sub>u</sub> − n<sub>bal</sub>) ≤ 1",
           f"({fmt(nu, 4)} − {fmt(k.n, 4)}) / ({fmt(nu, 4)} − 0,4)", fmt(k.Kr, 4) + kr_note)
@@ -825,7 +904,7 @@ def ausgabe(E):
         R("K<sub>φ</sub> = 1 + β·φ<sub>eff,b</sub>", f"1 + {fmt(beta, 3)} · {kz1(S.phi_ef)}", fmt(k.Kphi, 3))
         if ist2011:
             R("k<sub>1</sub> = 1 (λ ≥ 35) bzw. λ/10 − 2,5", f"λ = {fmt(k.lam, 2)}", fmt(k.k1, 3))
-            R("1/r<sub>0</sub> = ε<sub>yd</sub>/(0,45·d)", f"{fmt(eps_yd, 6)} / (0,45 · {fmt(S.h - S.d1, 1)})",
+            R("1/r<sub>0</sub> = ε<sub>yd</sub>/(0,45·d)", f"{fmt(eps_yd, 6)} / (0,45 · {fmt(S.h / 2 + S.i_s, 1)})",
               sci(k.inv_r0) + " mm<sup>−1</sup>")
             inv_r_o_k1 = k.Kr * k.Kphi * k.inv_r0
             R("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr, 4)} · {fmt(k.Kphi, 3)} · {sci(k.inv_r0)}",
@@ -833,12 +912,15 @@ def ausgabe(E):
             R("e<sub>2</sub> = k<sub>1</sub>·(1/r)·l<sub>0</sub>²/10", f"{fmt(k.k1, 3)} · {sci(inv_r_o_k1)} · {gz(S.l0)}² / 10",
               f"{fmt(k.e2, 2)} mm")
         else:
-            R("d − d′ = h − 2·d<sub>1</sub>", f"{kz(S.h)} − 2 · {fmt(S.d1, 1)}", f"{fmt(dd, 1)} mm")
+            if S.kreis:
+                R("d − d′ = 2·i<sub>s</sub>  (Umfangsbewehrung, Annahme)", f"2 · {fmt(S.i_s, 1)}", f"{fmt(dd, 1)} mm")
+            else:
+                R("d − d′ = h − 2·d<sub>1</sub>", f"{kz(S.h)} − 2 · {fmt(S.d1, 1)}", f"{fmt(dd, 1)} mm")
             R("1/r<sub>0</sub> = 2·ε<sub>yd</sub>/(d − d′)  (Gl. O.19)", f"2 · {fmt(eps_yd, 6)} / {fmt(dd, 1)}",
               sci(k.inv_r0) + " mm<sup>−1</sup>")
             R("1/r = K<sub>r</sub>·K<sub>φ</sub>·(1/r<sub>0</sub>)", f"{fmt(k.Kr, 4)} · {fmt(k.Kphi, 3)} · {sci(k.inv_r0)}",
               sci(k.inv_r) + " mm<sup>−1</sup>")
-            R("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/c<sub>1/r</sub>  (Gl. O.18)", f"{sci(k.inv_r)} · {gz(S.l0)}² / 8", f"{fmt(k.e2, 2)} mm")
+            R("e<sub>2</sub> = (1/r)·l<sub>0</sub>²/c<sub>1/r</sub>  (Gl. O.18)", f"{sci(k.inv_r)} · {gz(S.l0)}² / {fmt(c_wert(S), 0)}", f"{fmt(k.e2, 2)} mm")
 
     H("Bemessungsmoment")
     I("Kritischer Schnitt x (größtes M<sub>Ed</sub>)", f"{fmt(k.xi_krit * S.l0 / 1000)} m")
@@ -847,8 +929,9 @@ def ausgabe(E):
     R("M<sub>0Ed</sub> = N<sub>Ed</sub>·e<sub>0,krit</sub>", f"{fmt(N_Ed / 1000, 2)} · {fmt(k.e0_krit / 1000, 5)}", f"{fmt(m0, 3)} kNm")
     R("M<sub>2</sub> = N<sub>Ed</sub>·e<sub>2,krit</sub>", f"{fmt(N_Ed / 1000, 2)} · {fmt(k.e2_krit / 1000, 5)}", f"{fmt(m2, 3)} kNm")
     R("M<sub>Ed,z</sub> = M<sub>0Ed</sub> + M<sub>2</sub>", f"{fmt(m0, 3)} + {fmt(m2, 3)}", f"{fmt(E.Med_Ned / 1e6, 3)} kNm")
-    R("M<sub>Ed,y</sub> (Gegenrichtung: nur Imperfektion + M<sub>2</sub>)",
-      f"{fmt(N_Ed / 1000, 2)} · ({fmt(e_y / 1000, 5)} + {fmt(k.e2 / 1000, 5)})", f"{fmt(My, 3)} kNm")
+    if not S.kreis:
+        R("M<sub>Ed,y</sub> (Gegenrichtung: nur Imperfektion + M<sub>2</sub>)",
+          f"{fmt(N_Ed / 1000, 2)} · ({fmt(e_y / 1000, 5)} + {fmt(k.e2 / 1000, 5)})", f"{fmt(My, 3)} kNm")
 
     H("Querschnittswiderstand")
     I("M<sub>Rd</sub>(N<sub>Ed</sub>) aus der Dehnungsebene (Parabel-Rechteck-Diagramm)", Mrd_txt)
@@ -896,6 +979,14 @@ def ausgabe(E):
             I("Gewählt", f"<b>{E.n_st} Ø{E.d_l}</b> → A<sub>s,vorh</sub> = {fmt(E.As_gew / 100, 2)} cm² "
                          f"≥ A<sub>s,erf</sub> = {fmt(As_massg / 100, 2)} cm²")
     zeilen = Z
+    if S.kreis:
+        bew_annahme = (f"Kreisquerschnitt: {E.n_st} Stäbe gleichmäßig auf dem Umfang (kein Stab im äußersten Rand); "
+                       "der Querschnitt ist in jeder Richtung gleich, M<sub>Ed</sub> ist das resultierende Moment. "
+                       "d − d′ = 2·i<sub>s</sub> und d = D/2 + i<sub>s</sub> mit dem Trägheitsradius i<sub>s</sub> "
+                       "der Bewehrung (Annahme analog DIN EN 1992-1-1:2011, 5.8.8.3(2)).")
+    else:
+        bew_annahme = ("Bewehrung in 2 Lagen (A<sub>s</sub>/2 je Seite); einachsige Biegung um die Achse mit Höhe h, "
+                       "die Gegenrichtung\n        (nur Imperfektion) wird getrennt betrachtet, keine zweiachsige Interaktion.")
 
     return _karte(f"""
       <h3 style="margin-top:0;">📊 Nennkrümmungsverfahren – Ergebnisse</h3>
@@ -907,8 +998,7 @@ def ausgabe(E):
       {iterationstabelle(S, E.As_gew, E.N_Rd_biegung)}
       <p style="font-size:0.85em;color:#555;">
         Annahmen: f<sub>cd</sub> = {ALPHA_CC}·f<sub>ck</sub>/{GAMMA_C}, f<sub>yd</sub> = 500/{GAMMA_S}; Parabel-Rechteck-Diagramm;
-        Bewehrung in 2 Lagen (A<sub>s</sub>/2 je Seite); einachsige Biegung um die Achse mit Höhe h, die Gegenrichtung
-        (nur Imperfektion) wird getrennt betrachtet, keine zweiachsige Interaktion. Moment I. Ordnung linear
+        {bew_annahme} Moment I. Ordnung linear
         zwischen Fuß und Kopf, M<sub>2</sub>(x) = N·e<sub>2</sub>·sin(π·x/l<sub>0</sub>). Mindestausmitte nur, wenn ihr Schalter aktiv ist.
         Bügelabstand: Verschärfungen des NA an Decken/Stößen separat prüfen.
       </p>""")
