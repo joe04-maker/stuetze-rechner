@@ -94,7 +94,7 @@ def pdf_notizen(bewehrt, extra=()):
 
 def basis(l0, fck, phi, c, bue, modus, dl, n, d1, deck=None):
     return dict(l0_m=l0, fck=fck, e0_cm=0.0, phi_ef=phi, c_nom_mm=c, d_bue_mm=float(bue),
-                modus=modus, d_l=int(dl), n_st=int(n), d1_mm=d1 or None, deck=deck)
+                modus=modus, d_l=int(dl), n_st=int(n), d1_mm=d1 or None, deck=deck, c_r=float(c_kr))
 
 
 def _varianten_zeilen(text):
@@ -201,7 +201,7 @@ _BEW_AUTO = "Automatisch wählen (kleinste ausreichende)"
 _EXPO = [nk.MANUELL] + list(nk.EXPO_KLASSEN)
 STANDARD = {
     # gemeinsam (Seitenleiste)
-    "e_mit_g": False, "e_l0": 2.90, "e_fck": 25, "e_phi": 2.0,
+    "e_mit_g": False, "e_l0": 2.90, "e_fck": 25, "e_phi": 2.0, "e_c_kr": 8,
     # Bewehrung und Betondeckung
     "e_modus": _BEW_FIX, "e_bue": 8, "e_dl": nk.STAB_D[0], "e_n": nk.STAB_N[0], "e_d1": 0.0,
     "e_expo": _EXPO[2], "e_verfahren": nk.VERFAHREN[0], "e_erc": nk.ERC_KLASSEN[4], "e_skl": nk.S_KLASSEN[3],
@@ -221,6 +221,10 @@ with st.sidebar:
     l0 = st.number_input("Knicklänge l0 (m)", min_value=0.1, max_value=20.0, step=0.05, format="%.2f", key="e_l0")
     fck = st.selectbox("f_ck (N/mm²)", nk.FCK_OPTIONEN, key="e_fck")
     phi = st.number_input("Kriechzahl φ_eff,b (-)", min_value=0.0, max_value=5.0, step=0.1, key="e_phi")
+    c_kr = st.selectbox("Krümmungsbeiwert c (bewehrte Stütze)", [8, 10], key="e_c_kr",
+                        format_func=lambda v: "8 – ausgesteift, O.7.2(4)" if v == 8 else "10 – ≈ π², z. B. wie mb",
+                        help="e₂ = (1/r)·l₀²/c. DIN EN 1992-1-1:2025-09, O.7.2(4): ausgesteift c = 8. "
+                             "c = 10 nur zum Vergleich, z. B. mit mb WorkSuite.")
     mit_g = st.checkbox("Eigenlast der Stütze berücksichtigen (G_k = b·h·l₀·25 kN/m³)", key="e_mit_g")
     st.caption("Eingegeben wird die charakteristische Normalkraft N_k; N_Ed = 1,5·N_k (+ 1,35·G_k).")
 
@@ -394,7 +398,7 @@ def seite_unbewehrt():
 
 def seite_vergleich():
     bewehrung_zeile(hinweis=True)
-    vergleich.seite(l0, fck, phi, c, bue, int(dl), int(n), d1)
+    vergleich.seite(l0, fck, phi, c, bue, int(dl), int(n), d1, c_kr=float(c_kr))
 
 
 def seite_mb():
@@ -435,4 +439,3 @@ with t_unb:
     seite_unbewehrt()
 with t_vg:
     seite_vergleich()
-

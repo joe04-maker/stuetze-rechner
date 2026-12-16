@@ -27,10 +27,10 @@ def _zahl(t):
 
 
 @st.cache_data(show_spinner=False)
-def n_rd_bewehrt(b, h, l0, fck, e0, phi, c, bue, d_l, n_st, d1=0.0):
+def n_rd_bewehrt(b, h, l0, fck, e0, phi, c, bue, d_l, n_st, d1=0.0, c_kr=8.0):
     """N_Rd,max [kN] der bewehrten Stütze, maßgebend ('Biegung'/'As,min')."""
     S = nk.Stuetze(b=b * 10, h=h * 10, l0=l0 * 1000, fck=float(fck), d1=d1 if d1 else c + bue + d_l / 2.0,
-                   e0=e0 * 10, phi_ef=phi)
+                   e0=e0 * 10, phi_ef=phi, c_r=c_kr)
     As = n_st * 3.141592653589793 * d_l ** 2 / 4.0
     bieg, asmin = nk.n_rd_biegung(S, As), nk.n_rd_asmin(S, As)
     return min(bieg, asmin) / 1000.0, ("Biegung" if bieg <= asmin else "As,min")
@@ -40,10 +40,10 @@ def n_rd_unbewehrt(b, h, l0, fck, e0, phi=0.0):
     return ub.rechne_unbewehrt(b, h, l0, fck, e0, 1.0, phi_ef=phi)["N_Rd"]
 
 
-def tabelle(faelle, l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
+def tabelle(faelle, l0, fck, phi, c, bue, d_l, n_st, d1=0.0, c_kr=8.0):
     zeilen = []
     for b, h, e0 in faelle:
-        nb, massg = n_rd_bewehrt(b, h, l0, fck, e0, phi, c, bue, d_l, n_st, d1)
+        nb, massg = n_rd_bewehrt(b, h, l0, fck, e0, phi, c, bue, d_l, n_st, d1, c_kr)
         nu = n_rd_unbewehrt(b, h, l0, fck, e0, phi)
         r = ub.rechne_unbewehrt(b, h, l0, fck, e0, 1.0, phi_ef=phi)
         zeilen.append(dict(
@@ -72,12 +72,12 @@ def balken(df):
     return (basis.mark_bar() + text).properties(height=380)
 
 
-def linie(b, h, l0, fck, phi, c, bue, d_l, n_st, e_max, schritte, d1=0.0):
+def linie(b, h, l0, fck, phi, c, bue, d_l, n_st, e_max, schritte, d1=0.0, c_kr=8.0):
     daten = []
     for k in range(schritte + 1):
         e0 = e_max * k / schritte
         daten.append(dict(e0=e0, Stütze="unbewehrt", N=n_rd_unbewehrt(b, h, l0, fck, e0, phi)))
-        daten.append(dict(e0=e0, Stütze="bewehrt", N=n_rd_bewehrt(b, h, l0, fck, e0, phi, c, bue, d_l, n_st, d1)[0]))
+        daten.append(dict(e0=e0, Stütze="bewehrt", N=n_rd_bewehrt(b, h, l0, fck, e0, phi, c, bue, d_l, n_st, d1, c_kr)[0]))
     df = pd.DataFrame(daten)
     return alt.Chart(df).mark_line(point=True).encode(
         x=alt.X("e0:Q", title="Lastausmitte e0 [cm]"),
@@ -285,10 +285,10 @@ def uebersicht(df):
             st.markdown("- " + s_)
 
 
-def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
+def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0, c_kr=8.0):
     st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
                 f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
-                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'} und φ_eff,b = {phi:g} kommen aus der Seitenleiste "
+                f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'}, φ_eff,b = {phi:g} und c = {c_kr:g} kommen aus der Seitenleiste "
                 f"und dem Feld „Bewehrung und Betondeckung“ im Tab „Bewehrte Stütze“. Bewehrung: immer feste Stabwahl, "
                 f"auch im Automatik-Modus.")
     t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Abbildung für die Arbeit", "Verlauf über e0"])
@@ -308,7 +308,7 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
         if st.button("Vergleich berechnen 📊", type="primary", key="vg_btn") or st.session_state.get("vg_df") is not None:
             if faelle:
                 with st.spinner("Rechne …"):
-                    df = tabelle(faelle, l0, fck, phi, c, bue, d_l, n_st, d1)
+                    df = tabelle(faelle, l0, fck, phi, c, bue, d_l, n_st, d1, c_kr)
                 st.session_state["vg_df"] = df
         df = st.session_state.get("vg_df")
         if df is not None:
@@ -340,7 +340,7 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0):
         schritte = a4.selectbox("Punkte", [6, 8, 10, 12], index=2, key="vg_n")
         if st.button("Verlauf zeichnen 📈", key="vg_line_btn"):
             with st.spinner("Rechne …"):
-                st.session_state["vg_line"] = linie(b, h, l0, fck, phi, c, bue, d_l, n_st, e_max, schritte, d1)
+                st.session_state["vg_line"] = linie(b, h, l0, fck, phi, c, bue, d_l, n_st, e_max, schritte, d1, c_kr)
         if st.session_state.get("vg_line") is not None:
             st.altair_chart(st.session_state["vg_line"], width="stretch")
             st.caption("Hinweis: Bei sehr großer Ausmitte geht die Tragfähigkeit der unbewehrten Stütze "

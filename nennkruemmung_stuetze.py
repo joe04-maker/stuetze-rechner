@@ -157,6 +157,7 @@ class Stuetze:
     phi_ef: float = 0.0       # effektive Kriechzahl [-]
     mit_emin: bool = False    # Mindestausmitte max(h/30; 20 mm) zusätzlich ansetzen
     ausgabe: str = "2025"     # "2025" = DIN EN 1992-1-1:2025-09 (Anhang O.7); "2011" = DIN EN 1992-1-1:2011 + NA
+    c_r: float = 0.0          # Krümmungsbeiwert c; 0 = Standard (2025: 8, ausgesteift; 2011: 10)
 
     def __post_init__(self):
         if min(self.b, self.h, self.l0) <= 0:
@@ -283,6 +284,11 @@ def _kritischer_schnitt(e_fuss, e_kopf, e2):
     return max(kand)
 
 
+def c_wert(S):
+    """Krümmungsbeiwert c: eingegebener Wert oder Standard (2025: 8; 2011: 10)."""
+    return float(S.c_r) if S.c_r else (10.0 if S.ausgabe == "2011" else 8.0)
+
+
 def nennkruemmung(S, As, N):
     omega = As * S.fyd / (S.Ac * S.fcd)
     n = max(N / (S.Ac * S.fcd), 1e-6)
@@ -323,7 +329,7 @@ def nennkruemmung(S, As, N):
         else:
             k.k1 = 1.0                                       # 2025: kein k1 in O.7.3
         k.inv_r = k.k1 * k.Kr * k.Kphi * k.inv_r0
-        k.c_r = 10.0 if S.ausgabe == "2011" else 8.0      # 2025 O.7.2(4): ausgesteift → c = 8
+        k.c_r = c_wert(S)                                    # 2025 O.7.2(4): ausgesteift → c = 8
         k.e2 = k.inv_r * S.l0 ** 2 / k.c_r
 
     g, xi = _kritischer_schnitt(e_fuss, e_kopf, k.e2)
@@ -441,7 +447,7 @@ def _stab_kandidaten(b, c_nom, d_bue, As_min, As_max):
 
 
 def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
-             mit_emin=False, modus="fix", d_l=12, n_st=4, d1_mm=None, deck=None, ausgabe="2025"):
+             mit_emin=False, modus="fix", d_l=12, n_st=4, d1_mm=None, deck=None, ausgabe="2025", c_r=0.0):
     """modus 'fix': Bewehrung n_st Ø d_l vorgegeben.  modus 'auto': kleinste ausreichende Stabwahl.
     e0_cm = Lastausmitte am Kopf (Pendelstütze, Fuß momentenfrei).
     d1_mm = Achsabstand vom Rand (nur Modus 'fix'); None/0 = automatisch c_nom + Bügel-Ø + Stab-Ø/2.
@@ -453,7 +459,7 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
     b, h, l0 = b_cm * 10.0, h_cm * 10.0, l0_m * 1000.0
     N_Ed = N_Ed_kN * 1000.0
     base = dict(b=b, h=h, l0=l0, fck=float(fck), e0=e0_cm * 10.0,
-                phi_ef=phi_ef, mit_emin=mit_emin, ausgabe=ausgabe)
+                phi_ef=phi_ef, mit_emin=mit_emin, ausgabe=ausgabe, c_r=c_r)
 
     fyd = FYK / GAMMA_S
     As_min = as_min(ausgabe, N_Ed, b * h, fyd)  # 2011: NA 9.5.2(2); 2025: Tab. 12.3 (NDP) Zeile 1
@@ -773,7 +779,8 @@ def ausgabe(E):
     R("Prüfung: λ ≤ λ<sub>lim</sub> ?", f"{fmt(k.lam, 2)} {'&gt;' if k.theorie2 else '≤'} {fmt(k.lam_lim, 2)}",
       "Theorie II. Ordnung nötig" if k.theorie2 else "Theorie I. Ordnung genügt")
 
-    H("Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = " + ("10" if ist2011 else "8, ausgesteift") + ")")
+    H("Nennkrümmung (Imperfektion, Θ<sub>i</sub> = 1/200, c = "
+      + ("8, ausgesteift" if c_wert(S) == 8.0 else fmt(c_wert(S), 0)) + ")")
     R("e<sub>i</sub> = l<sub>0</sub>/400", f"{kz(S.l0)} / 400", f"{fmt(k.e_i, 2)} mm")
     if S.mit_emin:
         R("e<sub>min</sub> = max(h/30; 20 mm), zusätzlich angesetzt", f"max({kz(S.h)}/30; 20)", f"{fmt(k.e_min, 2)} mm")
