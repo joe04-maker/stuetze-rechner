@@ -997,8 +997,8 @@ def ausgabe(E):
         R("n<sub>u</sub> = 1 + ω  (n<sub>bal</sub> = 0,4)", f"1 + {fmt(k.omega, 4)}", fmt(nu, 4))
         R("K<sub>r</sub> = (n<sub>u</sub> − n)/(n<sub>u</sub> − n<sub>bal</sub>) ≤ 1",
           f"({fmt(nu, 4)} − {fmt(k.n, 4)}) / ({fmt(nu, 4)} − 0,4)", fmt(k.Kr, 4) + kr_note)
-        R("β = 0,35 + f<sub>ck</sub>/200 − λ/150", f"0,35 + {kz(S.fck)}/200 − {fmt(k.lam, 2)}/150", fmt(beta, 3))
-        R("K<sub>φ</sub> = 1 + β·φ<sub>eff,b</sub>", f"1 + {fmt(beta, 3)} · {kz1(S.phi_ef)}", fmt(k.Kphi, 3))
+        R("β<sub>φ</sub>= 0,35 + f<sub>ck</sub>/200 − λ/150", f"0,35 + {kz(S.fck)}/200 − {fmt(k.lam, 2)}/150", fmt(beta, 3))
+        R("K<sub>φ</sub> = 1 + β<sub>φ</sub>·φ<sub>eff,b</sub>", f"1 + {fmt(beta, 3)} · {kz1(S.phi_ef)}", fmt(k.Kphi, 3))
         if ist2011:
             R("k<sub>1</sub> = 1 (λ ≥ 35) bzw. λ/10 − 2,5", f"λ = {fmt(k.lam, 2)}", fmt(k.k1, 3))
             R("1/r<sub>0</sub> = ε<sub>yd</sub>/(0,45·d)", f"{fmt(eps_yd, 6)} / (0,45 · {fmt(S.h / 2 + S.i_s, 1)})",
