@@ -21,7 +21,7 @@ except Exception as _ex:
 
 st.set_page_config(page_title="Tragfähigkeit von Betonstützen", page_icon="🏗️", layout="wide")
 st.title("🏗️ Tragfähigkeit von Betonstützen")
-st.caption("Bewehrte und unbewehrte Rechteckstütze nach DIN EN 1992-1-1:2025-09")
+st.caption("Bewehrte und unbewehrte Stütze nach DIN EN 1992-1-1:2025-09")
 
 
 def html(text):
