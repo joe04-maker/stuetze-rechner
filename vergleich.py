@@ -116,12 +116,12 @@ def _abbildung_arbeit(df):
     try:
         import pdf_export
     except Exception as ex:
-        st.info(f"Balkendiagramm nicht verfügbar ({type(ex).__name__}: {ex}).")
+        st.info(f"Abbildung für die Arbeit nicht verfügbar ({type(ex).__name__}: {ex}).")
         return
     try:
         png = pdf_export.balken_png(df)
         st.image(png, width=900)
-        st.caption("Format: 16 × 10 cm, Schrift 10 pt, Dezimalkomma.")
+        st.caption("Format für die Arbeit: 16 × 10 cm, Schrift 10 pt, Dezimalkomma.")
         k1, k2 = st.columns(2)
         k1.download_button("📄 Als PDF speichern", pdf_export.balken_pdf(df), file_name="vergleich_balken.pdf",
                            mime="application/pdf", key="vg_abb_pdf", on_click="ignore")
@@ -291,7 +291,7 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0, c_kr=8.0):
                 f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'}, φ_eff,b = {phi:g} und c = {c_kr:g} kommen aus der Seitenleiste "
                 f"und dem Feld „Bewehrung und Betondeckung“ im Tab „Bewehrte Stütze“. Bewehrung: immer feste Stabwahl, "
                 f"auch im Automatik-Modus.")
-    t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Balkendiagramm", "Verlauf über Ausmitte"])
+    t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Abbildung für die Arbeit", "Verlauf über e0"])
     with t1:
         st.caption("Eine Zeile je Fall. e0 = 0: zentrisch. "
                    "Zeile hinzufügen: in die leere letzte Zeile klicken; löschen: Zeile links markieren, dann 🗑.")
