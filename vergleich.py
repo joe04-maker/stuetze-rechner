@@ -289,7 +289,8 @@ def seite(l0, fck, phi, c, bue, d_l, n_st, d1=0.0, c_kr=8.0):
     st.markdown(f"Gleiche Stützen, **unbewehrt** (EC2:2025-09, 14.4.5.2) gegen **bewehrt** ({n_st} Ø{d_l}, "
                 f"Nennkrümmungsverfahren). Knicklänge l₀ = {l0:g} m, {ub.fck_klasse(fck)}, c_nom = {c:g} mm, "
                 f"Bügel Ø{bue}, d₁ = {('%g mm' % d1) if d1 else 'automatisch'}, φ_eff,b = {phi:g} und c = {c_kr:g} kommen aus der Seitenleiste "
-                f"und dem Feld „Bewehrung und Betondeckung“ im Tab „Bewehrte Stütze“.")
+                f"und dem Feld „Bewehrung und Betondeckung“ im Tab „Bewehrte Stütze“. Bewehrung: immer die Vorgabe "
+                f"{n_st} Ø{d_l}, auch wenn dort „Bemessung“ gewählt ist.")
     t1, t4, t2, t3 = st.tabs(["Tabelle", "Übersicht", "Balkendiagramm", "Verlauf über Ausmitte"])
     with t1:
         st.caption("Eine Zeile je Fall. e0 = 0: zentrisch. "
