@@ -196,14 +196,14 @@ def teile_alle_unbewehrt(text):
 # ---------------------------------------------------------------------------
 # Eingaben, die beim Seitenwechsel erhalten bleiben (Werte in st.session_state)
 # ---------------------------------------------------------------------------
-_BEW_FIX = "Vorgeben (Standard: 4 Ø12, je Ecke 1 Stab)"
-_BEW_AUTO = "Automatisch wählen (kleinste ausreichende)"
+_BEW_MIN = "Konstruktive Mindestbewehrung: 4 Ø12"
+_BEW_FREI = "Bewehrung frei wählen"
 _EXPO = [nk.MANUELL] + list(nk.EXPO_KLASSEN)
 STANDARD = {
     # gemeinsam (Seitenleiste)
     "e_mit_g": False, "e_l0": 2.90, "e_fck": 25, "e_phi": 2.0, "e_c_kr": 8,
     # Bewehrung und Betondeckung
-    "e_modus": _BEW_FIX, "e_bue": 8, "e_dl": nk.STAB_D[0], "e_n": nk.STAB_N[0], "e_d1": 0.0,
+    "e_modus": _BEW_MIN, "e_bue": 8, "e_dl": nk.STAB_D[0], "e_n": nk.STAB_N[0], "e_d1": 0.0,
     "e_expo": _EXPO[2], "e_verfahren": nk.VERFAHREN[0], "e_erc": nk.ERC_KLASSEN[4], "e_skl": nk.S_KLASSEN[3],
     "e_nd": nk.NUTZUNGSDAUER[0], "e_dcdev": list(nk.DC_DEV_FAELLE)[0], "e_c_hand": 20.0,
     # Einzelberechnungen
@@ -224,7 +224,7 @@ with st.sidebar:
     c_kr = st.selectbox("Krümmungsbeiwert c (bewehrte Stütze)", [8, 10], key="e_c_kr",
                         format_func=lambda v: "8 – ausgesteift, O.7.2(4)" if v == 8 else "10 – ≈ π²",
                         help="e₂ = (1/r)·l₀²/c. Nach DIN EN 1992-1-1:2025-09, O.7.2(4) gilt für ausgesteifte "
-     "Stützen c = 8.")
+                             "Stützen c = 8.")
     mit_g = st.checkbox("Eigenlast der Stütze berücksichtigen (G_k = b·h·l₀·25 kN/m³)", key="e_mit_g")
     st.caption("Eingegeben wird die charakteristische Normalkraft N_k; N_Ed = 1,5·N_k (+ 1,35·G_k).")
 
@@ -233,21 +233,27 @@ def bewehrung_eingaben():
     """Aufklappbares Feld „Bewehrung und Betondeckung“; setzt die globalen Werte modus, bue, dl, n, c, d1, deck."""
     global modus, bue, dl, n, c, d1, deck
     ss = st.session_state
-    modus = "auto" if ss["e_modus"] == _BEW_AUTO else "fix"
+    modus = "fix"                     # immer Nachweis; reicht die Bewehrung nicht, schlägt das Programm eine vor
+    if ss.get("e_modus") not in (_BEW_MIN, _BEW_FREI):
+        ss["e_modus"] = _BEW_MIN
     with st.expander("Bewehrung und Betondeckung", expanded=False):
         k_bew, k_deck = st.columns(2, gap="large")
         with k_bew:
             st.markdown("**Bewehrung**")
-            st.radio("Bewehrung", [_BEW_FIX, _BEW_AUTO], key="e_modus", label_visibility="collapsed")
-            modus = "auto" if ss["e_modus"] == _BEW_AUTO else "fix"
+            st.radio("Bewehrung", [_BEW_MIN, _BEW_FREI], key="e_modus", label_visibility="collapsed",
+                     help="Konstruktive Mindestbewehrung: je Ecke ein Stab, Ø ≥ 12 mm "
+                          "(DIN EN 1992-1-1/NA:2013-04, 9.5.2). Reicht die Bewehrung nicht aus, "
+                          "nennt das Programm die erforderliche Bewehrung.")
+            frei = ss["e_modus"] == _BEW_FREI
+            if not frei:                  # Mindestbewehrung: 4 Ø12, d1 aus c_nom
+                ss["e_dl"], ss["e_n"], ss["e_d1"] = 12, 4, 0.0
             w_bue, w_dl, w_n = st.columns(3)
             bue = w_bue.selectbox("Bügel Ø (mm)", [6, 8, 10, 12], key="e_bue")
-            dl = w_dl.selectbox("Längsstab Ø (mm)", nk.STAB_D, key="e_dl", disabled=modus == "auto")
-            n = w_n.selectbox("Anzahl Stäbe (min. 4)", nk.STAB_N, key="e_n", disabled=modus == "auto")
+            dl = w_dl.selectbox("Längsstab Ø (mm)", nk.STAB_D, key="e_dl", disabled=not frei)
+            n = w_n.selectbox("Anzahl Stäbe (min. 4)", nk.STAB_N, key="e_n", disabled=not frei)
             d1 = st.number_input("Achsabstand d1 (mm), 0 = aus c_nom", min_value=0.0, max_value=200.0, step=1.0,
-                                 key="e_d1", disabled=modus == "auto",
-                                 help="0: d1 = c_nom + Bügel-Ø + Stab-Ø/2. Nur im Modus „Vorgeben“. Bei „Automatisch "
-                                      "wählen“ wird d1 für den jeweils gewählten Stab immer neu berechnet.")
+                                 key="e_d1", disabled=not frei,
+                                 help="0: d1 = c_nom + Bügel-Ø + Stab-Ø/2. Nur bei „Bewehrung frei wählen“.")
         with k_deck:
             st.markdown("**Betondeckung** (DIN EN 1992-1-1:2025-09, 6.5)")
             expo_sel = st.selectbox("Expositionsklasse", _EXPO, key="e_expo",
@@ -279,8 +285,6 @@ def bewehrung_eingaben():
                 except ValueError as ex:
                     st.error(str(ex))
                     st.stop()
-    if modus == "auto":
-        d1 = 0.0
     bewehrung_zeile()
 
 

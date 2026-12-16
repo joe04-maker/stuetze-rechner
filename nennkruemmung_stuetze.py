@@ -428,6 +428,7 @@ class Ergebnis:
     gefunden: bool = True     # False: keine Bewehrung (<= 4 % Ac) reicht (Auto-Modus)
     deckung: object = None    # dict aus betondeckung() oder None (c_nom von Hand)
     d1_manuell: bool = False  # d1 wurde von Hand vorgegeben (nur Modus 'fix')
+    vorschlag: object = None  # Modus 'fix', Nachweis nicht erfüllt: (n, Ø, A_s [mm²], N_Rd [N]) oder False (nichts reicht)
 
 
 def _stab_kandidaten(b, c_nom, d_bue, As_min, As_max):
@@ -475,6 +476,17 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
     def d1_von(d_stab):
         return d1_fest if d1_fest else c_nom_mm + d_bue_mm + d_stab / 2.0
 
+    def kleinste_bewehrung():
+        """Erste ausreichende Stabwahl: 4 Stäbe mit steigendem Ø, dann 6, 8, … Stäbe. None: nichts reicht."""
+        for As_k, n_k, d_k in _stab_kandidaten(b, c_nom_mm, d_bue_mm, As_min, As_max):
+            d1_k = d1_von(d_k)
+            if d1_k >= h / 2.0:
+                continue
+            S_k = Stuetze(d1=d1_k, **base)
+            if nachweis(S_k, As_k, N_Ed)[0]:
+                return (S_k, As_k, n_k, d_k)
+        return None
+
     if modus == "fix":
         if d_l < 12:
             raise ValueError("Längsstab-Ø muss mindestens 12 mm betragen (NA).")
@@ -485,15 +497,7 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
         n_seite = n_st // 2
         a_clear = (b - 2.0 * (c_nom_mm + d_bue_mm) - n_seite * d_l) / (n_seite - 1)
     elif modus == "auto":
-        wahl = None
-        for As_k, n_k, d_k in _stab_kandidaten(b, c_nom_mm, d_bue_mm, As_min, As_max):
-            d1_k = d1_von(d_k)
-            if d1_k >= h / 2.0:
-                continue
-            S_k = Stuetze(d1=d1_k, **base)
-            if nachweis(S_k, As_k, N_Ed)[0]:
-                wahl = (S_k, As_k, n_k, d_k)
-                break
+        wahl = kleinste_bewehrung()
         if wahl is None:                       # nichts reicht: zeige größte zulässige Wahl
             gefunden = False
             kand = _stab_kandidaten(b, c_nom_mm, d_bue_mm, 0.0, As_max)
@@ -531,12 +535,22 @@ def berechne(b_cm, h_cm, l0_m, fck, e0_cm, N_Ed_kN, phi_ef, c_nom_mm, d_bue_mm,
     if N_Ed > N0:
         hinweise.append("N_Ed ist größer als die zentrische Querschnittstragfähigkeit.")
 
+    ok_N = N_Rd > 0 and round(N_Ed / N_Rd * 100.0, 2) <= AUSN_MAX
+    vorschlag = None
+    if modus == "fix" and not ok_N:
+        w = kleinste_bewehrung()
+        if w is None:
+            vorschlag = False
+        else:
+            S_w, As_w, n_w, d_w = w
+            vorschlag = (n_w, d_w, As_w, min(n_rd_biegung(S_w, As_w), n_rd_asmin(S_w, As_w)))
+
     return Ergebnis(S=S, N_Ed=N_Ed, n_st=n_st, d_l=d_l, d_bue=d_bue_mm, As_gew=As_gew,
                     As_min=As_min, As_max=As_max, As_erf=as_erforderlich(S, N_Ed),
                     N_Rd=N_Rd, N_Rd_biegung=N_bieg, N_Rd_asmin=N_asmin, massgebend=massg,
-                    ok_N=(N_Rd > 0 and round(N_Ed / N_Rd * 100.0, 2) <= AUSN_MAX), Mrd_Ned=Mrd, Med_Ned=Med, kru=kru,
+                    ok_N=ok_N, Mrd_Ned=Mrd, Med_Ned=Med, kru=kru,
                     N0=N0, a_clear=a_clear, hinweise=hinweise, modus=modus,
-                    gefunden=gefunden, deckung=deckung, d1_manuell=bool(d1_fest))
+                    gefunden=gefunden, deckung=deckung, d1_manuell=bool(d1_fest), vorschlag=vorschlag)
 
 
 # =============================================================================
@@ -679,9 +693,18 @@ def ausgabe(E):
     elif E.ok_N:
         status = _box("gelb", f"⚠️ Tragfähigkeit erfüllt ({fmt(ausn_N * 100, 2)} %), aber Hinweise beachten.")
     else:
+        zusatz = ""
+        if E.vorschlag:
+            n_w, d_w, As_w, N_w = E.vorschlag
+            zusatz = (f"<br>Die vorgegebene Bewehrung {E.n_st} Ø{E.d_l} reicht nicht aus. "
+                      f"Erforderlich: <b>{n_w} Ø{d_w}</b> (A<sub>s</sub> = {fmt(As_w / 100, 2)} cm², "
+                      f"N<sub>Rd,max</sub> = {fmt(N_w / 1000, 2)} kN).")
+        elif E.vorschlag is False:
+            zusatz = (f"<br>Die vorgegebene Bewehrung {E.n_st} Ø{E.d_l} reicht nicht aus, und auch die größte "
+                      "zulässige Bewehrung genügt nicht: Querschnitt vergrößern oder Betonfestigkeit erhöhen.")
         status = _box("rot", f"⚠️ Nachweis NICHT erfüllt: N<sub>Ed</sub> = {fmt(N_Ed / 1000, 2)} kN &gt; "
                              f"N<sub>Rd,max</sub> = {fmt(E.N_Rd / 1000, 2)} kN "
-                             f"(Ausnutzung {fmt(ausn_N * 100, 2)} %, maßgebend: {E.massgebend})")
+                             f"(Ausnutzung {fmt(ausn_N * 100, 2)} %, maßgebend: {E.massgebend})" + zusatz)
     hin = "".join(f'<div style="color:#856404;">⚠️ {t}</div>' for t in E.hinweise)
 
     Mrd_txt = "–" if E.Mrd_Ned is None else fmt(E.Mrd_Ned / 1e6, 3) + " kNm"
