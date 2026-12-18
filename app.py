@@ -13,12 +13,6 @@ try:
 except Exception as _ex:
     abb = None
     _ABB_FEHLER = f"{type(_ex).__name__}: {_ex}"
-try:
-    import pdf_export                  # PDF-Ausdruck (braucht reportlab); fehlt es, läuft das Programm trotzdem
-except Exception as _ex:
-    pdf_export = None
-    _PDF_FEHLER = f"{type(_ex).__name__}: {_ex}"
-
 st.set_page_config(page_title="Tragfähigkeit von Betonstützen", page_icon="🏗️", layout="wide")
 st.title("🏗️ Tragfähigkeit von Betonstützen")
 st.caption("Bewehrte und unbewehrte Stütze nach DIN EN 1992-1-1:2025-09")
@@ -66,9 +60,12 @@ UNTERTITEL = "Nennkrümmungsverfahren nach DIN EN 1992-1-1"
 
 @st.fragment
 def pdf_knopf(erzeuge, dateiname, key, label="📄 Als PDF speichern"):
+    global pdf_export
+
     if st.button("PDF erstellen", key=f"{key}_erstellen"):
         try:
             with st.spinner("PDF wird erstellt..."):
+                import pdf_export
                 daten = erzeuge()
 
             st.download_button(
