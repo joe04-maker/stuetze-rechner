@@ -62,7 +62,7 @@ UNTERTITEL = "Nennkrümmungsverfahren nach DIN EN 1992-1-1"
 def pdf_knopf(erzeuge, dateiname, key, label="📄 Als PDF speichern"):
     global pdf_export
 
-    if st.button("PDF erstellen", key=f"{key}_erstellen"):
+    if st.button(label.replace("speichern", "erstellen"), key=f"{key}_erstellen"):
         try:
             with st.spinner("PDF wird erstellt..."):
                 import pdf_export
