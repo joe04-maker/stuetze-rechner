@@ -64,16 +64,23 @@ GAMMA_Q, GAMMA_G, GAMMA_BETON = 1.5, 1.35, 25.0
 UNTERTITEL = "Nennkrümmungsverfahren nach DIN EN 1992-1-1"
 
 
+@st.fragment
 def pdf_knopf(erzeuge, dateiname, key, label="📄 Als PDF speichern"):
-    """Download-Knopf „Als PDF speichern“. erzeuge() liefert das PDF (bytes). Ein Fehler stört die Berechnung nicht."""
-    if pdf_export is None:
-        st.info(f"PDF-Ausgabe nicht verfügbar ({_PDF_FEHLER}). In requirements.txt muss reportlab stehen.")
-        return
-    try:
-        st.download_button(label, erzeuge(), file_name=dateiname, mime="application/pdf",
-                           key=key, on_click="ignore")          # „ignore“: kein Neuladen, das Ergebnis bleibt stehen
-    except Exception as ex:
-        st.warning(f"PDF nicht möglich: {type(ex).__name__}: {ex}")
+    if st.button("PDF erstellen", key=f"{key}_erstellen"):
+        try:
+            with st.spinner("PDF wird erstellt..."):
+                daten = erzeuge()
+
+            st.download_button(
+                label,
+                data=daten,
+                file_name=dateiname,
+                mime="application/pdf",
+                key=key,
+                on_click="ignore"
+            )
+        except Exception as ex:
+            st.warning(f"PDF nicht möglich: {type(ex)._name_}: {ex}")
 
 
 def last_text(nk_kn, b_cm, h_cm, kreis=False):
