@@ -396,12 +396,17 @@ def seite_bewehrt():
                 "Varianten – bewehrte Stützen", UNTERTITEL, [v_html],
                 pdf_notizen(True),
                 querformat=True), "varianten_bewehrt.pdf", "pdf_bew_var", label="📄 Tabelle als PDF speichern")
-            if pdf_export is not None:
-                with st.spinner("PDF mit allen Varianten wird erstellt …"):
-                    alle_bew = teile_alle_bewehrt(text)
-                pdf_knopf(lambda: pdf_export.pdf_bericht("Bewehrte Stützen: alle Varianten", UNTERTITEL, alle_bew,
-                                                         pdf_notizen(True)),
-                          "alle_varianten_bewehrt.pdf", "pdf_bew_alle", label="📄 Alle Varianten mit Rechenweg als PDF speichern")
+            pdf_knopf(
+                lambda: pdf_export.pdf_bericht(
+                    "Bewehrte Stützen: alle Varianten",
+                    UNTERTITEL,
+                    teile_alle_bewehrt(text),
+                    pdf_notizen(True)
+                ),
+                "alle_varianten_bewehrt.pdf",
+                "pdf_bew_alle",
+                label="📄 Alle Varianten mit Rechenweg als PDF speichern"
+            )
             html(v_html)
 
 
